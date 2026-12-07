@@ -78,7 +78,7 @@ Handwriting recognized on-device, used for search and plain-text export.
       "transform": [1, 0, 0, 1, 0, 0],
       "random_seed": 1234567,
       "points": [
-        [120.5, 240.0, 0.45, 1.12, 0.34, 2.4, 0.000, 2.4, 1.0]
+        [120.5, 240.0, 0.45, 1.12, 0.34, 2.4, 0.000, 2.4, 1.0, 1.0, 0.0]
       ]
     }
   ],
@@ -100,19 +100,19 @@ Handwriting recognized on-device, used for search and plain-text export.
 | `paper.line_spacing_pt` | exact spacing, so every OS draws identical paper (0 for blank) |
 | `paper.canvas_width_pt` | logical page width; the page is scaled to fit the screen width |
 | `paper.canvas_height_pt` | informational: content height at last save |
-| `tool` | `pen`, `monoline`, `fountain_pen`, `watercolor`, `pencil`, `marker`, `crayon`, or `other` |
+| `tool` | `pen`, `monoline`, `fountain_pen`, `watercolor`, `pencil`, `marker`, `crayon`, `reed`, or `other` |
 | `ink_identifier` | the platform's raw ink id; lets unknown future inks round-trip on the same platform |
 | `color_rgba` | sRGB, light appearance, 0..1 |
 | `base_width_pt` | average point width, a hint for simple renderers |
 | `transform` | affine `[a, b, c, d, tx, ty]` applied to all points (lasso moves set this) |
 | `random_seed` | texture seed for pencil and crayon |
-| `points[i]` | `[x, y, force, altitude, azimuth, width, time_offset_sec, height, opacity]` in page points, before `transform` |
+| `points[i]` | `[x, y, force, altitude, azimuth, width, time_offset_sec, height, opacity, secondary_scale, threshold]` in page points, before `transform`. Readers accept 7 or more elements; missing trailing values default to `height = width`, `opacity = 1`, `secondary_scale = 1`, `threshold = 0` |
 
 Pixel-eraser partial strokes are written as separate visible sub-strokes. Text box coordinates are page points.
 
 ## Reopening rules
 
-1. Read `strokes.json`. If it is missing or unreadable, the note has no ink (never crash).
+1. Read `strokes.json`. If it is missing, an Apple app may fall back to a `.pkdrawing` if one exists; otherwise the note has no ink. If it exists but cannot be read, open the note read-only so it is never overwritten (never crash).
 2. On Apple platforms, if `drawing.pkdrawing` exists and `drawing.meta.json.strokes_sha256` equals the SHA-256 of the current `strokes.json` bytes, load the `.pkdrawing` (exact). Otherwise rebuild the drawing from `strokes.json`.
 3. Any app that edits ink must rewrite `strokes.json`. If it cannot write a `.pkdrawing`, it must delete `drawing.meta.json` (or leave it stale), which makes Apple apps rebuild from `strokes.json`.
 4. A newer `schema_version` than the app understands must open read-only, never be overwritten.

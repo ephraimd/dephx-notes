@@ -13,7 +13,7 @@ struct FolderSidebar: View {
         @Bindable var model = model
         List(selection: $model.selectedFolder) {
             FolderRow(path: "", name: "All Notes", symbol: "square.grid.2x2", count: model.noteCount(in: ""),
-                      isDropTarget: dropTarget == "")
+                      isDropTarget: dropTarget == "", dropLabel: "Move to top level")
                 .tag(Optional(""))
                 .contextMenu { menu(for: "") }
                 .dropDestination(for: String.self) { ids, _ in drop(ids, into: "") } isTargeted: { dropTarget = $0 ? "" : nil }
@@ -27,6 +27,11 @@ struct FolderSidebar: View {
                         dropTarget = $0 ? folder.relativePath : (dropTarget == folder.relativePath ? nil : dropTarget)
                     }
             }
+            Section {
+                Label("Recently Deleted", systemImage: "trash")
+                    .badge(model.trashed.count)
+                    .tag(Optional(AppModel.recentlyDeleted))
+            }
         }
         .listStyle(.sidebar)
         .navigationTitle("Folders")
@@ -37,11 +42,11 @@ struct FolderSidebar: View {
         }
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Saved as regular files in \(model.vaultName)")
+                Text(model.isLocalVault ? "Saved as regular files on this iPad" : "Saved as regular files in \(model.vaultName)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Button {
-                    Task { await model.createFolder(in: model.selectedFolder ?? "") }
+                    Task { await model.createFolder(in: model.currentFolder) }
                 } label: {
                     Label("New Folder", systemImage: "folder.badge.plus").font(.headline)
                 }
@@ -81,12 +86,13 @@ private struct FolderRow: View {
     let symbol: String
     let count: Int
     let isDropTarget: Bool
+    var dropLabel = "Drop to move"
 
     var body: some View {
         HStack {
             Label(name, systemImage: symbol)
             Spacer()
-            Text(isDropTarget ? "Drop to move" : "\(count)")
+            Text(isDropTarget ? dropLabel : "\(count)")
                 .font(.subheadline)
                 .fontWeight(isDropTarget ? .semibold : .regular)
                 .foregroundStyle(isDropTarget ? Color.accentColor : .secondary)

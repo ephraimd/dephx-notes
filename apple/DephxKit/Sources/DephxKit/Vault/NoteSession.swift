@@ -31,6 +31,14 @@ public actor NoteSession {
         }
     }
 
+    /// Keeps the page as a new note when saving the original keeps failing, and carries on in the copy.
+    public func saveAsCopy(drawing: PKDrawing, paper: PaperConfig, textBoxes: [TextBox]) throws -> SaveResult {
+        let result = try store.saveCopy(of: summary, drawing: drawing, paper: paper, textBoxes: textBoxes)
+        strokesHash = result.strokesHash
+        summary = result.summary
+        return result
+    }
+
     public func rename(to title: String) throws -> NoteSummary {
         summary = try store.renameNote(summary, to: title)
         return summary

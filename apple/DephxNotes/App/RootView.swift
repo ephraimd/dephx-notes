@@ -45,6 +45,7 @@ private struct NoteLoader: View {
     let note: NoteSummary
     let store: VaultStore
     @State private var opening: NoteController.Opening?
+    @State private var gaveUp = false
 
     var body: some View {
         Group {
@@ -52,7 +53,10 @@ private struct NoteLoader: View {
             case .ready(let controller)?:
                 NoteScreen(controller: controller, folderName: model.displayName(of: note.folderPath)) { model.noteClosed() }
             case .notDownloaded?:
-                waiting("Downloading this note from iCloud Drive", detail: "It will open as soon as it arrives.")
+                waiting("Waiting for this note's handwriting",
+                        detail: gaveUp
+                            ? "It has not reached this iPad yet. Check that iCloud Drive is on and connected, then open the note again."
+                            : "It is still syncing to this iPad and will open as soon as it arrives.")
             case .failed?:
                 waiting("This note could not be opened", detail: "Check that the folder is still available, then try again.")
             case nil:
@@ -66,6 +70,7 @@ private struct NoteLoader: View {
                 guard case .notDownloaded = result else { return }
                 try? await Task.sleep(for: .seconds(1.5))
             }
+            gaveUp = true
         }
     }
 

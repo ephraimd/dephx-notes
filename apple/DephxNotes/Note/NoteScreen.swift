@@ -14,6 +14,7 @@ struct NoteScreen: View {
     @FocusState private var isEditingTitle: Bool
     @State private var initialDrawing: PKDrawing
     @State private var closing = false
+    @State private var closeFailed = false
 
     init(controller: NoteController, folderName: String, onClose: @escaping () -> Void) {
         self.controller = controller
@@ -45,6 +46,19 @@ struct NoteScreen: View {
                 }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .background { controller.saveBeforeBackground() }
+                }
+                .confirmationDialog("Your latest writing is not saved", isPresented: $closeFailed, titleVisibility: .visible) {
+                    Button("Try Again") { close() }
+                    Button("Save as a New Note") {
+                        Task {
+                            await controller.saveAsCopy()
+                            if controller.saveState == .saved { onClose() }
+                        }
+                    }
+                    Button("Leave Without Saving", role: .destructive) { onClose() }
+                    Button("Keep Writing", role: .cancel) {}
+                } message: {
+                    Text("Leaving now loses what you wrote since the last save.")
                 }
         }
     }
@@ -93,13 +107,14 @@ struct NoteScreen: View {
             PaperPicker(paper: Binding(get: { controller.paper },
                                        set: { controller.setPaper($0.style, $0.density) }))
                 .disabled(controller.readOnly)
-            Toggle(isOn: Binding(get: { commands.isToolPaletteVisible },
-                                 set: { commands.setToolPaletteVisible($0) })) {
-                Label(commands.isToolPaletteVisible ? "Hide Tools" : "Show Tools",
-                      systemImage: "pencil.tip.crop.circle")
+            if !controller.readOnly {
+                Toggle(isOn: Binding(get: { commands.isToolPaletteVisible },
+                                     set: { commands.setToolPaletteVisible($0) })) {
+                    Label(commands.isToolPaletteVisible ? "Hide Tools" : "Show Tools",
+                          systemImage: "pencil.tip.crop.circle")
+                }
+                .toggleStyle(.button)
             }
-            .toggleStyle(.button)
-            .disabled(controller.readOnly)
         }
     }
 
@@ -110,7 +125,7 @@ struct NoteScreen: View {
                       symbol: "lock")
         } else if controller.saveState == .failed {
             NoticeBar(text: "Your writing could not be saved. It is still here on the page.", symbol: "exclamationmark.triangle",
-                      actionTitle: "Retry") { Task { await controller.save() } }
+                      actionTitle: "Try Again") { Task { await controller.save() } }
         } else if let notice = controller.notice {
             NoticeBar(text: notice, symbol: "doc.on.doc", actionTitle: "OK") { controller.notice = nil }
         }
@@ -121,11 +136,11 @@ struct NoteScreen: View {
         isEditingTitle = false
         Task {
             await controller.commitTitle()
-            await controller.save()
-            if controller.saveState == .failed {
-                closing = false
-            } else {
+            if await controller.saveForClose() {
                 onClose()
+            } else {
+                closing = false
+                closeFailed = true
             }
         }
     }

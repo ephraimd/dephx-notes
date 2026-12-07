@@ -3,9 +3,9 @@ import Observation
 import PencilKit
 import UIKit
 
-/// One open note: its ink, paper and title, and when to save them. Saves run off the main thread,
-/// one at a time and in order, 1.5 seconds after the last change, when the note closes, and when the
-/// app goes to the background.
+/// One open note: its ink, paper and title, and when to save them. Saves run off the main thread
+/// through a `NoteSession`, one at a time and in order, 1.5 seconds after the last change, when the
+/// note closes, and when the app goes to the background.
 @MainActor
 @Observable
 final class NoteController {
@@ -25,12 +25,10 @@ final class NoteController {
     /// A one-time notice, e.g. that this version went into a copy because another device changed the note.
     var notice: String?
 
-    @ObservationIgnored private let store: VaultStore
-    @ObservationIgnored private var expectedHash: String?
+    @ObservationIgnored private let session: NoteSession
     @ObservationIgnored private var textBoxes: [TextBox]
     @ObservationIgnored private var debounce: Task<Void, Never>?
     @ObservationIgnored private var revision = 0
-    @ObservationIgnored private let queue = SaveQueue()
 
     static let saveDelay: Duration = .milliseconds(1500)
 
@@ -41,8 +39,7 @@ final class NoteController {
         title = bundle.summary.title
         readOnly = bundle.readOnly
         textBoxes = bundle.document.textBoxes
-        expectedHash = bundle.strokesHashAtLoad
-        self.store = store
+        session = NoteSession(store: store, summary: bundle.summary, strokesHash: bundle.strokesHashAtLoad)
     }
 
     enum Opening {
@@ -77,6 +74,10 @@ final class NoteController {
         guard !readOnly else { return }
         revision += 1
         saveState = .unsaved
+        scheduleSave()
+    }
+
+    private func scheduleSave() {
         debounce?.cancel()
         debounce = Task { [weak self] in
             try? await Task.sleep(for: Self.saveDelay)
@@ -88,53 +89,62 @@ final class NoteController {
     /// Renames the note's file to match the title. Called when the person finishes editing the title.
     func commitTitle() async {
         guard !readOnly else { title = summary.title; return }
-        let wanted = title
-        let current = summary
-        guard FileIO.cleanTitle(wanted) != current.title else { title = current.title; return }
-        let store = store
-        let renamed = try? await queue.run { try store.renameNote(current, to: wanted) }
-        if let renamed { summary = renamed }
+        guard FileIO.cleanTitle(title) != summary.title else { title = summary.title; return }
+        if let renamed = try? await session.rename(to: title) { summary = renamed }
         title = summary.title
     }
 
     // MARK: Saving
 
-    /// Saves now if anything changed. Safe to call repeatedly; saves never overlap.
+    /// Saves now if anything changed. Safe to call repeatedly: the session runs saves in order and
+    /// each one uses the note's latest name and file state.
     func save() async {
         debounce?.cancel()
         guard !readOnly, saveState != .saved else { return }
+        await write { session, drawing, paper, boxes in
+            try await session.save(drawing: drawing, paper: paper, textBoxes: boxes)
+        }
+    }
+
+    /// Keeps the page as a new note when the original cannot be saved.
+    func saveAsCopy() async {
+        debounce?.cancel()
+        guard !readOnly else { return }
+        await write { session, drawing, paper, boxes in
+            try await session.saveAsCopy(drawing: drawing, paper: paper, textBoxes: boxes)
+        }
+    }
+
+    private func write(_ work: (NoteSession, PKDrawing, PaperConfig, [TextBox]) async throws -> SaveResult) async {
         let savingRevision = revision
-        let snapshot = (summary, drawing, paper, textBoxes, expectedHash)
-        let store = store
         saveState = .saving
         do {
-            let result = try await queue.run {
-                try store.saveNote(summary: snapshot.0, drawing: snapshot.1, paper: snapshot.2,
-                                   textBoxes: snapshot.3, expectedStrokesHash: snapshot.4)
-            }
-            expectedHash = result.strokesHash
-            if result.savedAsCopy {
-                notice = "This note was changed on another device, so your version was saved as \"\(result.summary.title)\". Both are in this folder."
-                summary = result.summary
+            let result = try await work(session, drawing, paper, textBoxes)
+            if result.savedAsCopy, result.summary.id != summary.id {
+                notice = "Your writing is saved as \"\(result.summary.title)\" in the same folder, and you are now writing in it."
                 title = result.summary.title
-            } else {
-                summary.modified = result.summary.modified
             }
+            summary = result.summary
             // Changes made while this save ran still need saving.
-            saveState = revision == savingRevision ? .saved : .unsaved
-            if saveState == .unsaved { markDirtyAgain() }
+            if revision == savingRevision {
+                saveState = .saved
+            } else {
+                saveState = .unsaved
+                scheduleSave()
+            }
         } catch {
             saveState = .failed
         }
     }
 
-    private func markDirtyAgain() {
-        debounce?.cancel()
-        debounce = Task { [weak self] in
-            try? await Task.sleep(for: Self.saveDelay)
-            guard !Task.isCancelled else { return }
-            await self?.save()
+    /// Saves until nothing is left unsaved, for closing the note. Returns false if saving failed.
+    func saveForClose() async -> Bool {
+        for _ in 0..<5 {
+            await save()
+            if saveState == .saved || readOnly { return true }
+            if saveState == .failed { return false }
         }
+        return saveState == .saved
     }
 
     /// Saves while the app moves to the background, asking iPadOS for time to finish.
@@ -155,13 +165,6 @@ final class NoteController {
         case .unsaved, .saving: return "Saving"
         case .failed: return "Not saved"
         }
-    }
-}
-
-/// Runs vault writes one at a time, in the order they were asked for.
-actor SaveQueue {
-    func run<T: Sendable>(_ work: @Sendable () throws -> T) throws -> T {
-        try work()
     }
 }
 

@@ -202,6 +202,20 @@ final class SafetyTests: XCTestCase {
         XCTAssertEqual(try store.scan().notes.count, 2, "one copy, not one per save")
     }
 
+    // Finding 8: when the original cannot be saved, the page can still be kept as a copy.
+    func testSessionSaveAsCopyLeavesTheOriginalAlone() async throws {
+        let note = try store.createNote(title: "Stuck", in: "", paper: .default)
+        let session = NoteSession(store: store, summary: note, strokesHash: try bundle(note).strokesHashAtLoad)
+        let original = try Data(contentsOf: sidecar(note, "strokes.json"))
+        let result = try await session.saveAsCopy(drawing: drawing(strokes: 2), paper: .default, textBoxes: [])
+        XCTAssertEqual(result.summary.title, "Stuck 2")
+        XCTAssertEqual(try Data(contentsOf: sidecar(note, "strokes.json")), original)
+        XCTAssertEqual(try bundle(result.summary).drawing.strokes.count, 2)
+        let next = try await session.save(drawing: drawing(strokes: 3), paper: .default, textBoxes: [])
+        XCTAssertEqual(next.summary.id, result.summary.id)
+        XCTAssertFalse(next.savedAsCopy)
+    }
+
     func testDownloadedButOutdatedCountsAsNotDownloaded() {
         XCTAssertEqual(FileIO.state(forUbiquitousStatus: .current), .current)
         XCTAssertEqual(FileIO.state(forUbiquitousStatus: .downloaded), .notDownloaded)

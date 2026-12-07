@@ -12,19 +12,24 @@ actor ThumbnailCache {
     static let pageAspect: CGFloat = 0.93
     private static let renderScale: CGFloat = 0.5
 
-    private var memory: [String: UIImage] = [:]
+    /// Bounded, and emptied by the system under memory pressure.
+    private let memory: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 150
+        return cache
+    }()
 
     func image(for note: NoteSummary, store: VaultStore) -> UIImage? {
         let key = "\(note.id)-\(Int(note.modified.timeIntervalSince1970))"
-        if let cached = memory[key] { return cached }
+        if let cached = memory.object(forKey: key as NSString) { return cached }
         let file = Self.directory(for: store.root).appendingPathComponent("\(key).png")
         if let data = try? Data(contentsOf: file), let image = UIImage(data: data) {
-            memory[key] = image
+            memory.setObject(image, forKey: key as NSString)
             return image
         }
         guard case .loaded(let bundle)? = try? store.loadNote(note) else { return nil }
         let image = Self.render(drawing: bundle.drawing, paper: bundle.document.paper)
-        memory[key] = image
+        memory.setObject(image, forKey: key as NSString)
         if let png = image.pngData() {
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? png.write(to: file, options: .atomic)

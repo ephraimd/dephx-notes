@@ -17,7 +17,11 @@ struct LibraryView: View {
             FolderSidebar(folderAction: $folderAction, showSettings: $showSettings)
         } detail: {
             NavigationStack {
-                FolderGallery(path: model.selectedFolder ?? "", noteAction: $noteAction)
+                if model.selectedFolder == AppModel.recentlyDeleted {
+                    RecentlyDeletedView()
+                } else {
+                    FolderGallery(path: model.selectedFolder ?? "", noteAction: $noteAction)
+                }
             }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
@@ -89,7 +93,8 @@ struct LibraryView: View {
 
     private var deleteShown: Binding<Bool> {
         Binding(get: {
-            if case .delete = folderAction { return true }
+            // A folder prompt waits for its counts, so it never shows a vague message first.
+            if case .delete = folderAction { return !deleteMessage.isEmpty }
             if case .delete = noteAction { return true }
             return false
         }, set: { if !$0 { clearActions() } })
@@ -150,10 +155,10 @@ enum VaultPath {
 
 /// Delete prompts say exactly what will move, and that nothing is erased.
 enum DeleteCopy {
-    static let note = "The note will move to the Dephx trash folder. You can bring it back from the Files app."
+    static let note = "The note will move to Recently Deleted. You can restore it from there."
 
     static func folder(report: TrashReport?, subfolders: Int) -> String {
-        guard let report else { return "Everything in this folder will move to the Dephx trash folder." }
+        guard let report else { return "Everything in this folder will move to Recently Deleted. You can restore it from there." }
         if report.noteCount == 0 && report.otherFileCount == 0 && subfolders == 0 {
             return "This folder is empty."
         }
@@ -163,6 +168,6 @@ enum DeleteCopy {
             parts.append(report.otherFileCount == 1 ? "1 other file" : "\(report.otherFileCount) other files")
         }
         let list = parts.count == 1 ? parts[0] : parts.dropLast().joined(separator: ", ") + " and " + parts.last!
-        return "\(list) will move to the Dephx trash folder. Nothing is erased: you can bring them back from the Files app."
+        return "\(list) will move to Recently Deleted. Nothing is erased: you can restore the folder from there."
     }
 }

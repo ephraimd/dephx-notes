@@ -92,8 +92,10 @@ struct CanvasView: UIViewRepresentable {
         commands.coordinator = context.coordinator
 
         let coordinator = context.coordinator
+        let readOnly = readOnly
         canvas.onAttachedToWindow = { [weak coordinator, weak canvas] in
-            guard let coordinator, let canvas else { return }
+            // A read-only page shows no tools: there is nothing to write with.
+            guard !readOnly, let coordinator, let canvas else { return }
             coordinator.showToolPicker(for: canvas)
         }
         return canvas

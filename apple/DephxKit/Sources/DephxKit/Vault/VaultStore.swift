@@ -292,20 +292,33 @@ public final class VaultStore: @unchecked Sendable {
             throw VaultError.readOnlyNote
         }
         if let onDisk, Hashing.sha256Hex(onDisk) != expectedStrokesHash {
-            let folder = try FileIO.safeChild(summary.folderPath, of: root)
-            let fileName = FileIO.uniqueName(base: summary.title, ext: "md", in: folder)
-            let copy = NoteSummary(id: UUID().uuidString.lowercased(), relativePath: Self.join(summary.folderPath, fileName),
-                                   title: String(fileName.dropLast(3)), folderPath: summary.folderPath,
-                                   modified: Date(), paper: paper.style)
-            var result = try writeNoteFiles(summary: copy, drawing: drawing, paper: paper, textBoxes: textBoxes,
-                                            companion: nil, created: Date())
-            result.savedAsCopy = true
-            return result
+            return try writeCopy(of: summary, drawing: drawing, paper: paper, textBoxes: textBoxes)
         }
         // Read before writing anything: if the note was renamed, moved or locked elsewhere, stop here.
         let companion = try FileIO.read(try FileIO.safeChild(summary.relativePath, of: root))
         return try writeNoteFiles(summary: summary, drawing: drawing, paper: paper, textBoxes: textBoxes,
                                   companion: companion, created: Date())
+    }
+
+    /// Saves the page as a new note next to the original ("Ideas 2"), leaving the original untouched.
+    public func saveCopy(of summary: NoteSummary, drawing: PKDrawing, paper: PaperConfig,
+                         textBoxes: [TextBox] = []) throws -> SaveResult {
+        saveLock.lock()
+        defer { saveLock.unlock() }
+        return try writeCopy(of: summary, drawing: drawing, paper: paper, textBoxes: textBoxes)
+    }
+
+    private func writeCopy(of summary: NoteSummary, drawing: PKDrawing, paper: PaperConfig,
+                           textBoxes: [TextBox]) throws -> SaveResult {
+        let folder = try FileIO.safeChild(summary.folderPath, of: root)
+        let fileName = FileIO.uniqueName(base: summary.title, ext: "md", in: folder)
+        let copy = NoteSummary(id: UUID().uuidString.lowercased(), relativePath: Self.join(summary.folderPath, fileName),
+                               title: String(fileName.dropLast(3)), folderPath: summary.folderPath,
+                               modified: Date(), paper: paper.style)
+        var result = try writeNoteFiles(summary: copy, drawing: drawing, paper: paper, textBoxes: textBoxes,
+                                        companion: nil, created: Date())
+        result.savedAsCopy = true
+        return result
     }
 
     /// Writes all five files in the order the format requires: the meta file comes after the cache

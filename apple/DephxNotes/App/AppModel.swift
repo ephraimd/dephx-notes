@@ -20,11 +20,20 @@ final class AppModel {
     private(set) var root = FolderNode(relativePath: "", name: "All Notes")
     private(set) var notes: [NoteSummary] = []
     private(set) var vaultName = ""
+    private(set) var isLocalVault = false
+    private(set) var trashed: [TrashedItem] = []
+    /// The sidebar selection: a folder path ("" is All Notes) or `recentlyDeleted`.
     var selectedFolder: String? = ""
-    var openNote: NoteSummary?
+    var openNote: NoteSummary? {
+        didSet { if openNote == nil, oldValue != nil { refresh() } }
+    }
     var message: String?
 
+    /// Sidebar tag for Recently Deleted. Folder paths never start with ".", so it cannot clash.
+    static let recentlyDeleted = ".recently-deleted"
+
     private var pendingRescans = 0
+    private var scanGeneration = 0
 
     // MARK: Vault
 
@@ -52,6 +61,7 @@ final class AppModel {
         VaultAccess.forget()
         store = nil
         notes = []
+        trashed = []
         root = FolderNode(relativePath: "", name: "All Notes")
         selectedFolder = ""
         phase = .welcome
@@ -66,27 +76,35 @@ final class AppModel {
 
     private func connect(_ url: URL) {
         store = VaultStore(root: url)
-        vaultName = url.lastPathComponent
+        isLocalVault = url.standardizedFileURL == VaultAccess.localVaultURL.standardizedFileURL
+        vaultName = isLocalVault ? "On My iPad" : url.lastPathComponent
         phase = .ready
         refresh()
     }
 
     /// Rescans the vault. If iCloud Drive is still bringing files down, scans again shortly after.
+    /// Waits while a note is open (closing it rescans), so nothing changes files under the open page,
+    /// and only the newest scan's result is shown.
     func refresh() {
-        guard let store else { return }
+        guard let store, openNote == nil else { return }
+        scanGeneration += 1
+        let generation = scanGeneration
         Task {
-            let result = await Task.detached { Result { try store.scan() } }.value
+            let result = await Task.detached { Result { (try store.scan(), (try? store.trashedItems()) ?? []) } }.value
+            guard generation == self.scanGeneration else { return }
             switch result {
-            case .success(let snapshot):
+            case .success(let (snapshot, trashed)):
                 self.root = snapshot.root
                 self.notes = snapshot.notes.sorted { $0.modified > $1.modified }
-                if let selected = self.selectedFolder, !snapshot.root.allFolders.contains(where: { $0.relativePath == selected }) {
+                self.trashed = trashed
+                if let selected = self.selectedFolder, selected != Self.recentlyDeleted,
+                   !snapshot.root.allFolders.contains(where: { $0.relativePath == selected }) {
                     self.selectedFolder = ""
                 }
                 if snapshot.pendingDownloads > 0, self.pendingRescans < 10 {
                     self.pendingRescans += 1
                     try? await Task.sleep(for: .seconds(3))
-                    self.refresh()
+                    if generation == self.scanGeneration { self.refresh() }
                 } else {
                     self.pendingRescans = 0
                 }
@@ -114,6 +132,12 @@ final class AppModel {
     // MARK: Lookups
 
     var folders: [FolderNode] { root.allFolders }
+
+    /// The folder new notes and folders go into: the selected one, or the top level.
+    var currentFolder: String {
+        guard let selectedFolder, selectedFolder != Self.recentlyDeleted else { return "" }
+        return selectedFolder
+    }
 
     func folder(at path: String) -> FolderNode? {
         root.allFolders.first { $0.relativePath == path }
@@ -193,7 +217,12 @@ final class AppModel {
 
     func noteClosed() {
         openNote = nil
-        refresh()
+    }
+
+    // MARK: Recently Deleted
+
+    func restore(_ item: TrashedItem) async {
+        _ = await perform("\"\(item.name)\" could not be restored.", { try $0.restore(item) })
     }
 }
 

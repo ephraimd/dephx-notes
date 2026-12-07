@@ -95,8 +95,10 @@ public enum FileIO {
 
     /// A name in `directory` that no file, folder or iCloud placeholder already uses
     /// (compared without case, as APFS and iCloud Drive do): "Ideas.md", then "Ideas 2.md", ...
-    public static func uniqueName(base: String, ext: String?, in directory: URL) -> String {
-        let taken = Set(existingNames(in: directory).map { $0.lowercased() })
+    /// `excluding` is the item's own current name when renaming, so it does not block itself.
+    public static func uniqueName(base: String, ext: String?, in directory: URL, excluding: String? = nil) -> String {
+        var taken = Set(existingNames(in: directory).map { $0.lowercased() })
+        if let excluding { taken.remove(excluding.lowercased()) }
         let suffix = ext.map { ".\($0)" } ?? ""
         var n = 1
         while true {

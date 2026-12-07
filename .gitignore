@@ -1,0 +1,35 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Swift / Xcode
+.build/
+.swiftpm/
+DerivedData/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xcuserstate
+*.moved-aside
+*.pbxuser
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+apple/Frameworks/DephxCoreFFI.xcframework/
+apple/DephxNotesShared/Sources/DephxCoreFFI/generated/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Local dev / temporary files
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env

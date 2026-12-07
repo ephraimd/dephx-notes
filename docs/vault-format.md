@@ -1,6 +1,8 @@
 # Dephx Notes Vault Format (schema_version 1)
 
-This is the contract every Dephx Notes app (iPad today; Mac, Android, Windows and Linux later) reads and writes. If you change it, bump `schema_version` and update this file in the same commit.
+This is the contract every Dephx Notes app (iPad today; Mac, Android, Windows and Linux later) reads and writes. If you change it, bump `schema_version` and update this file in the same commit. Adding any new field counts as a change: older apps drop fields they do not know, so a new field without a version bump would be erased by an older app's next save. The bump makes older apps open the note read-only instead.
+
+Sample notes and their expected outputs live in `docs/fixtures/`. Every implementation must read them identically.
 
 ## Layout
 
@@ -108,7 +110,7 @@ Handwriting recognized on-device, used for search and plain-text export.
 | `random_seed` | texture seed for pencil and crayon |
 | `points[i]` | `[x, y, force, altitude, azimuth, width, time_offset_sec, height, opacity, secondary_scale, threshold]` in page points, before `transform`. Readers accept 7 or more elements; missing trailing values default to `height = width`, `opacity = 1`, `secondary_scale = 1`, `threshold = 0` |
 
-Pixel-eraser partial strokes are written as separate visible sub-strokes. Text box coordinates are page points.
+Pixel-eraser partial strokes are written as separate visible sub-strokes. Text box coordinates are page points. Writers round point values to keep files small: x, y, width and height to 2 decimals, the rest to 3.
 
 ## Reopening rules
 
@@ -116,3 +118,5 @@ Pixel-eraser partial strokes are written as separate visible sub-strokes. Text b
 2. On Apple platforms, if `drawing.pkdrawing` exists and `drawing.meta.json.strokes_sha256` equals the SHA-256 of the current `strokes.json` bytes, load the `.pkdrawing` (exact). Otherwise rebuild the drawing from `strokes.json`.
 3. Any app that edits ink must rewrite `strokes.json`. If it cannot write a `.pkdrawing`, it must delete `drawing.meta.json` (or leave it stale), which makes Apple apps rebuild from `strokes.json`.
 4. A newer `schema_version` than the app understands must open read-only, never be overwritten.
+5. Writers save in this order: `strokes.json`, `drawing.pkdrawing`, `drawing.meta.json`, `preview.svg`, companion `.md`. The meta file comes after the cache it vouches for, so an interrupted save only ever leaves a stale cache, which rule 2 rebuilds.
+6. Two `.md` files with the same `id` (for example a copy made in the Files app) must not share ink. An app that finds a duplicate gives one of them a new `id` and copies the sidecar folder to match.

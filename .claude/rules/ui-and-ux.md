@@ -5,6 +5,8 @@ paths:
 
 # UI Craft and UX Rules
 
+> **v1 note:** v1 is handwriting-only on iPad (spec section 0, v1 plan scope revision). Skip everything about Markdown notes, Markdown cards, the Links & Tags bar, backlinks and "New Markdown Note" until v2. Welcome copy in v1 is **Choose a Folder** and **Keep Notes on This iPad**; the empty folder action is **New Note**. The visual reference is the "Dephx Notes v1 iPad UI" design canvas.
+
 ## 1. Visual Hierarchy and Density
 - **Paper and writing first:** Maximize the note canvas / Markdown editor above the fold. Keep controls in one compact native toolbar.
 - **Zero AI slop:** No decorative colored eyebrow pills above headings, no stacked explainer cards before content, no gratuitous staggered animations. Every badge must convey real state (e.g., handwritten icon or unsaved/conflict status).

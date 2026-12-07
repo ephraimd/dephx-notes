@@ -37,6 +37,12 @@ struct PaperPicker: View {
                     }
                 }
             }
+            Divider()
+            Button {
+                Preferences.setDefaultPaper(paper)
+            } label: {
+                Label("Use for New Notes", systemImage: "checkmark.rectangle.stack")
+            }
         } label: {
             Label("Lines & Grids", systemImage: "squareshape.split.3x3")
         }

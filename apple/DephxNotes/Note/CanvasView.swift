@@ -71,6 +71,8 @@ struct CanvasView: UIViewRepresentable {
     let initialDrawing: PKDrawing
     var paper: PaperConfig
     var drawWithFinger: Bool
+    /// A read-only note can be scrolled and zoomed but not written on.
+    var readOnly: Bool = false
     /// Starting zoom relative to fitting the page width (1 = fit).
     var initialZoomFactor: CGFloat = 1
     let commands: CanvasCommands
@@ -84,6 +86,7 @@ struct CanvasView: UIViewRepresentable {
         let canvas = PageCanvasView(paper: paper, zoomFactor: initialZoomFactor)
         canvas.drawing = initialDrawing
         canvas.drawingPolicy = drawWithFinger ? .anyInput : .pencilOnly
+        canvas.drawingGestureRecognizer.isEnabled = !readOnly
         canvas.delegate = context.coordinator
         commands.canvas = canvas
         commands.coordinator = context.coordinator
@@ -101,6 +104,7 @@ struct CanvasView: UIViewRepresentable {
         canvas.paper = paper
         let policy: PKCanvasViewDrawingPolicy = drawWithFinger ? .anyInput : .pencilOnly
         if canvas.drawingPolicy != policy { canvas.drawingPolicy = policy }
+        if canvas.drawingGestureRecognizer.isEnabled == readOnly { canvas.drawingGestureRecognizer.isEnabled = !readOnly }
     }
 
     static func dismantleUIView(_ canvas: PageCanvasView, coordinator: Coordinator) {

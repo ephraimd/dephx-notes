@@ -1,98 +1,153 @@
-import SwiftUI
-import PencilKit
 import DephxKit
+import PencilKit
+import SwiftUI
 
 /// A full-screen handwritten page with one compact toolbar. Paper first, minimal chrome.
-///
-/// Holds the note in memory only. Saving arrives with the note controller and vault store.
 struct NoteScreen: View {
-    @State private var title: String
-    @State private var paper: PaperConfig
-    @State private var drawWithFinger: Bool
+    @Bindable var controller: NoteController
+    let folderName: String
+    let onClose: () -> Void
+
+    @AppStorage(Preferences.drawWithFingerKey) private var drawWithFinger = false
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var commands = CanvasCommands()
     @FocusState private var isEditingTitle: Bool
+    @State private var initialDrawing: PKDrawing
+    @State private var closing = false
 
-    private let initialDrawing: PKDrawing
-    private let initialZoomFactor: CGFloat
-    private let onDrawingChange: (PKDrawing) -> Void
-
-    init(title: String,
-         paper: PaperConfig,
-         drawing: PKDrawing,
-         drawWithFinger: Bool = false,
-         initialZoomFactor: CGFloat = 1,
-         onDrawingChange: @escaping (PKDrawing) -> Void = { _ in }) {
-        _title = State(initialValue: title)
-        _paper = State(initialValue: paper)
-        _drawWithFinger = State(initialValue: drawWithFinger)
-        self.initialDrawing = drawing
-        self.initialZoomFactor = initialZoomFactor
-        self.onDrawingChange = onDrawingChange
+    init(controller: NoteController, folderName: String, onClose: @escaping () -> Void) {
+        self.controller = controller
+        self.folderName = folderName
+        self.onClose = onClose
+        _initialDrawing = State(initialValue: controller.drawing)
     }
 
     var body: some View {
         NavigationStack {
             CanvasView(initialDrawing: initialDrawing,
-                       paper: paper,
+                       paper: controller.paper,
                        drawWithFinger: drawWithFinger,
-                       initialZoomFactor: initialZoomFactor,
+                       readOnly: controller.readOnly,
+                       initialZoomFactor: Self.debugZoomFactor,
                        commands: commands,
-                       onDrawingChange: onDrawingChange)
+                       onDrawingChange: { controller.drawingChanged($0) })
                 .ignoresSafeArea(.container, edges: .bottom)
                 .ignoresSafeArea(.keyboard)
                 .background(Color(uiColor: PaperPalette.page).ignoresSafeArea())
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { toolbar }
+                .safeAreaInset(edge: .top, spacing: 0) { banner }
                 .onChange(of: isEditingTitle) { _, editing in
-                    if !editing { commands.focusPage() }
+                    if !editing {
+                        Task { await controller.commitTitle() }
+                        commands.focusPage()
+                    }
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .background { controller.saveBeforeBackground() }
                 }
         }
+    }
+
+    private static var debugZoomFactor: CGFloat {
+        #if DEBUG
+        DebugLaunchOptions.current().zoomFactor
+        #else
+        1
+        #endif
     }
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            TextField("Title", text: $title)
-                .font(.headline)
-                .focused($isEditingTitle)
-                .submitLabel(.done)
-                .onSubmit { isEditingTitle = false }
-                .frame(minWidth: 180, idealWidth: 360, maxWidth: 420)
+            Button(action: close) {
+                Label(folderName, systemImage: "chevron.backward")
+                    .labelStyle(.titleAndIcon)
+            }
+            .disabled(closing)
+            .accessibilityLabel("Back to \(folderName)")
+        }
+        ToolbarItem(placement: .principal) {
+            VStack(spacing: 0) {
+                TextField("Title", text: $controller.title)
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                    .focused($isEditingTitle)
+                    .submitLabel(.done)
+                    .onSubmit { isEditingTitle = false }
+                    .disabled(controller.readOnly)
+                    .frame(minWidth: 200, idealWidth: 360, maxWidth: 420)
+                Text(controller.statusText)
+                    .font(.caption)
+                    .foregroundStyle(controller.saveState == .failed ? Color.red : .secondary)
+                    .accessibilityLabel("Save status: \(controller.statusText)")
+            }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button {
-                commands.undo()
-            } label: {
-                Label("Undo", systemImage: "arrow.uturn.backward")
-            }
-            .disabled(!commands.canUndo)
-
-            Button {
-                commands.redo()
-            } label: {
-                Label("Redo", systemImage: "arrow.uturn.forward")
-            }
-            .disabled(!commands.canRedo)
-
-            PaperPicker(paper: $paper)
-
+            Button { commands.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+                .disabled(!commands.canUndo || controller.readOnly)
+                .keyboardShortcut("z", modifiers: .command)
+            Button { commands.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
+                .disabled(!commands.canRedo || controller.readOnly)
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+            PaperPicker(paper: Binding(get: { controller.paper },
+                                       set: { controller.setPaper($0.style, $0.density) }))
+                .disabled(controller.readOnly)
             Toggle(isOn: Binding(get: { commands.isToolPaletteVisible },
                                  set: { commands.setToolPaletteVisible($0) })) {
                 Label(commands.isToolPaletteVisible ? "Hide Tools" : "Show Tools",
                       systemImage: "pencil.tip.crop.circle")
             }
             .toggleStyle(.button)
+            .disabled(controller.readOnly)
+        }
+    }
 
-            // Temporary: lets the simulator draw without a Pencil. Moves to Settings with the library.
-            Toggle(isOn: $drawWithFinger) {
-                Label("Draw with Finger", systemImage: "hand.draw")
+    @ViewBuilder
+    private var banner: some View {
+        if controller.readOnly {
+            NoticeBar(text: "This note opens read only to keep it safe. It was saved by a newer version of Dephx Notes, or part of it could not be read.",
+                      symbol: "lock")
+        } else if controller.saveState == .failed {
+            NoticeBar(text: "Your writing could not be saved. It is still here on the page.", symbol: "exclamationmark.triangle",
+                      actionTitle: "Retry") { Task { await controller.save() } }
+        } else if let notice = controller.notice {
+            NoticeBar(text: notice, symbol: "doc.on.doc", actionTitle: "OK") { controller.notice = nil }
+        }
+    }
+
+    private func close() {
+        closing = true
+        isEditingTitle = false
+        Task {
+            await controller.commitTitle()
+            await controller.save()
+            if controller.saveState == .failed {
+                closing = false
+            } else {
+                onClose()
             }
-            .toggleStyle(.button)
         }
-        ToolbarItem(placement: .confirmationAction) {
-            // Will close the note once the library exists. For now it only finishes title editing.
-            Button("Done") { isEditingTitle = false }
-                .fontWeight(.semibold)
+    }
+}
+
+/// A calm one-line notice under the toolbar.
+private struct NoticeBar: View {
+    let text: String
+    let symbol: String
+    var actionTitle: String?
+    var action: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(text).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+            if let actionTitle, let action {
+                Button(actionTitle, action: action).buttonStyle(.bordered)
+            }
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
     }
 }

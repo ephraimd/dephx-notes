@@ -81,4 +81,23 @@ enum DebugSampleDrawing {
                         path: PKStrokePath(controlPoints: controlPoints, creationDate: Date()))
     }
 }
+/// `-debugSample YES` opens a fresh throwaway vault in the temporary folder with one note holding the
+/// sample strokes, through the real save and load path. Never touches the person's notes.
+extension AppModel {
+    func startDebugSample() {
+        let options = DebugLaunchOptions.current()
+        if options.drawWithFinger { UserDefaults.standard.set(true, forKey: Preferences.drawWithFingerKey) }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("DebugVault")
+        try? FileManager.default.removeItem(at: root)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let store = VaultStore(root: root)
+        var opened: NoteSummary?
+        if let note = try? store.createNote(title: "Paper check", in: "", paper: options.paper),
+           case .loaded(let bundle)? = try? store.loadNote(note) {
+            opened = (try? store.saveNote(summary: note, drawing: DebugSampleDrawing.make(paper: options.paper),
+                                          paper: options.paper, expectedStrokesHash: bundle.strokesHashAtLoad))?.summary
+        }
+        connectForDebug(root, open: opened)
+    }
+}
 #endif

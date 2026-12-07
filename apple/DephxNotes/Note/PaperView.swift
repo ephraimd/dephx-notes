@@ -96,44 +96,12 @@ final class PaperView: UIView {
         let columns = rangeOfIndices(from: rect.minX, to: rect.maxX, step: step, first: firstColumn)
         let lineWidth = max(Self.lineWidthPt * zoomScale, 1 / max(traitCollection.displayScale, 1))
 
-        switch paper.style {
-        case .blank:
-            return
-        case .lined:
-            context.setStrokeColor(PaperPalette.line.resolvedColor(with: traitCollection).cgColor)
-            context.setLineWidth(lineWidth)
-            for j in rows {
-                let y = CGFloat(j) * step
-                context.move(to: CGPoint(x: rect.minX, y: y))
-                context.addLine(to: CGPoint(x: rect.maxX, y: y))
-            }
-            context.strokePath()
-        case .grid:
-            context.setStrokeColor(PaperPalette.line.resolvedColor(with: traitCollection).cgColor)
-            context.setLineWidth(lineWidth)
-            for j in rows {
-                let y = CGFloat(j) * step
-                context.move(to: CGPoint(x: rect.minX, y: y))
-                context.addLine(to: CGPoint(x: rect.maxX, y: y))
-            }
-            for i in columns {
-                let x = CGFloat(i) * step
-                context.move(to: CGPoint(x: x, y: rect.minY))
-                context.addLine(to: CGPoint(x: x, y: rect.maxY))
-            }
-            context.strokePath()
-        case .dotted:
-            context.setFillColor(PaperPalette.dot.resolvedColor(with: traitCollection).cgColor)
-            let radius = max(Self.dotRadiusPt * zoomScale, 1 / max(traitCollection.displayScale, 1))
-            for j in rows {
-                for i in columns {
-                    let center = CGPoint(x: CGFloat(i) * step, y: CGFloat(j) * step)
-                    context.addEllipse(in: CGRect(x: center.x - radius, y: center.y - radius,
-                                                  width: radius * 2, height: radius * 2))
-                }
-            }
-            context.fillPath()
-        }
+        PaperPattern.draw(paper.style, in: context, rect: rect,
+                          rows: rows.map { CGFloat($0) * step }, columns: columns.map { CGFloat($0) * step },
+                          lineWidth: lineWidth,
+                          dotRadius: max(Self.dotRadiusPt * zoomScale, 1 / max(traitCollection.displayScale, 1)),
+                          lineColor: PaperPalette.line.resolvedColor(with: traitCollection),
+                          dotColor: PaperPalette.dot.resolvedColor(with: traitCollection))
     }
 
     /// Local pattern indices whose lines fall inside [from, to], skipping the page edge and above.
@@ -142,5 +110,48 @@ final class PaperView: UIView {
         let high = Int((to / step).rounded(.up))
         guard high >= low else { return [] }
         return Array(low...high)
+    }
+}
+
+/// The one place the Lines & Grids pattern is drawn, used by the page and by gallery thumbnails.
+/// Callers pass the line positions in the context's coordinates.
+enum PaperPattern {
+    static func draw(_ style: PaperStyle, in context: CGContext, rect: CGRect, rows: [CGFloat], columns: [CGFloat],
+                     lineWidth: CGFloat, dotRadius: CGFloat, lineColor: UIColor, dotColor: UIColor) {
+        switch style {
+        case .blank:
+            return
+        case .lined, .grid:
+            context.setStrokeColor(lineColor.cgColor)
+            context.setLineWidth(lineWidth)
+            for y in rows {
+                context.move(to: CGPoint(x: rect.minX, y: y))
+                context.addLine(to: CGPoint(x: rect.maxX, y: y))
+            }
+            if style == .grid {
+                for x in columns {
+                    context.move(to: CGPoint(x: x, y: rect.minY))
+                    context.addLine(to: CGPoint(x: x, y: rect.maxY))
+                }
+            }
+            context.strokePath()
+        case .dotted:
+            context.setFillColor(dotColor.cgColor)
+            for y in rows {
+                for x in columns {
+                    context.addEllipse(in: CGRect(x: x - dotRadius, y: y - dotRadius, width: dotRadius * 2, height: dotRadius * 2))
+                }
+            }
+            context.fillPath()
+        }
+    }
+
+    /// Page-coordinate positions of the pattern inside `rect`, starting one spacing from the page edge.
+    static func positions(spacing: CGFloat, from low: CGFloat, to high: CGFloat) -> [CGFloat] {
+        guard spacing >= 2 else { return [] }
+        let first = max(1, Int((low / spacing).rounded(.down)))
+        let last = Int((high / spacing).rounded(.up))
+        guard last >= first else { return [] }
+        return (first...last).map { CGFloat($0) * spacing }
     }
 }

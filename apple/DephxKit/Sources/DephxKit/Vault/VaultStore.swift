@@ -39,8 +39,8 @@ public final class VaultStore: @unchecked Sendable {
     private func scanFolder(relativePath: String, name: String, notes: inout [NoteSummary],
                             pending: inout Int, seenIds: inout Set<String>) throws -> FolderNode {
         let url = try FileIO.safeChild(relativePath, of: root)
-        let entries = try FileManager.default.contentsOfDirectory(
-            at: url, includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey], options: [])
+        let keys: [URLResourceKey] = [.isDirectoryKey, .contentModificationDateKey, .ubiquitousItemDownloadingStatusKey]
+        let entries = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: keys, options: [])
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         var children: [FolderNode] = []
         for entry in entries {
@@ -58,12 +58,21 @@ public final class VaultStore: @unchecked Sendable {
             if entryName.hasPrefix(".") || Self.skippedFolders.contains(entryName) { continue }
             let isDirectory = (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
             if isDirectory {
-                children.append(try scanFolder(relativePath: childPath, name: entryName,
-                                               notes: &notes, pending: &pending, seenIds: &seenIds))
+                // A folder that cannot be read is left out; the rest of the library still shows.
+                if let child = try? scanFolder(relativePath: childPath, name: entryName,
+                                               notes: &notes, pending: &pending, seenIds: &seenIds) {
+                    children.append(child)
+                }
                 continue
             }
-            guard entryName.lowercased().hasSuffix(".md"),
-                  let info = CompanionMarkdown.parseHeader(Self.readHeader(entry)) else { continue }
+            guard entryName.lowercased().hasSuffix(".md") else { continue }
+            if (try? entry.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus) == .notDownloaded {
+                // Reading a cloud-only file would wait for the whole download; ask for it and list it next scan.
+                FileIO.startDownload(entry)
+                pending += 1
+                continue
+            }
+            guard let info = CompanionMarkdown.parseHeader(Self.readHeader(entry)) else { continue }
             var noteId = info.id
             if seenIds.contains(noteId) {
                 // A copied note (for example duplicated in the Files app) must not share ink.
@@ -183,7 +192,8 @@ public final class VaultStore: @unchecked Sendable {
                                   title: String(fileName.dropLast(3)), folderPath: folderPath,
                                   modified: Date(), paper: paper.style)
         writeVaultReadmeIfNeeded()
-        let result = try writeNoteFiles(summary: summary, drawing: PKDrawing(), paper: paper, textBoxes: [], created: Date())
+        let result = try writeNoteFiles(summary: summary, drawing: PKDrawing(), paper: paper, textBoxes: [],
+                                        companion: nil, created: Date())
         return result.summary
     }
 
@@ -227,35 +237,57 @@ public final class VaultStore: @unchecked Sendable {
         let mdURL = try FileIO.safeChild(note.relativePath, of: root)
         let sidecar = sidecarURL(note.id)
         let strokesURL = sidecar.appendingPathComponent(Sidecar.strokes)
-        for url in [mdURL, strokesURL] where FileIO.downloadState(of: url) == .notDownloaded {
+        let pkURL = sidecar.appendingPathComponent(Sidecar.pkdrawing)
+        let mdState = FileIO.downloadState(of: mdURL)
+        let strokesState = FileIO.downloadState(of: strokesURL)
+        let pkState = FileIO.downloadState(of: pkURL)
+        if mdState == .missing { throw VaultError.notFound(note.relativePath) }
+        // Every note this app makes has its ink written with it, so missing ink has not arrived yet.
+        // Opening it as a blank page could save over the real ink when it lands.
+        let inkNotHereYet = strokesState == .missing && pkState != .current
+        if mdState == .notDownloaded || strokesState == .notDownloaded || inkNotHereYet {
             FileIO.startDownload(mdURL)
             for name in [Sidecar.strokes, Sidecar.pkdrawing, Sidecar.meta] {
                 FileIO.startDownload(sidecar.appendingPathComponent(name))
             }
             return .notDownloaded
         }
-        let strokesData = FileIO.downloadState(of: strokesURL) == .current ? try? FileIO.read(strokesURL) : nil
-        let pkURL = sidecar.appendingPathComponent(Sidecar.pkdrawing)
-        let pkData = FileIO.downloadState(of: pkURL) == .current ? try? FileIO.read(pkURL) : nil
-        let cachedHash = (try? FileIO.read(sidecar.appendingPathComponent(Sidecar.meta)))
-            .flatMap { try? JSONDecoder().decode(DrawingMeta.self, from: $0) }?.strokesSha256
-        let reopened = PencilKitBridge.reopen(strokesJSON: strokesData, pkdrawing: pkData, cachedHash: cachedHash)
+        var strokesData: Data?
+        var strokesUnreadable = false
+        if strokesState == .current {
+            do { strokesData = try FileIO.read(strokesURL) } catch { strokesUnreadable = true }
+        }
+        let meta = (try? FileIO.read(sidecar.appendingPathComponent(Sidecar.meta)))
+            .flatMap { try? JSONDecoder().decode(DrawingMeta.self, from: $0) }
+        var pkData = pkState == .current ? try? FileIO.read(pkURL) : nil
+        // The fast-load copy is used only if the meta vouches for these exact bytes. Sync can deliver a
+        // new strokes.json and meta before the new copy, and the old copy must never be shown as current.
+        if strokesData != nil, let cache = pkData, meta?.pkdrawingSha256 != Hashing.sha256Hex(cache) {
+            pkData = nil
+        }
+        let reopened = PencilKitBridge.reopen(strokesJSON: strokesData, pkdrawing: pkData, cachedHash: meta?.strokesSha256)
         let companion = (try? FileIO.read(mdURL)).flatMap { CompanionMarkdown.parse(String(decoding: $0, as: UTF8.self)) }
         let fallbackPaper = PaperConfig(style: companion?.paper ?? note.paper, density: .medium)
         let document = reopened.document ?? StrokeDocument(noteId: note.id, paper: fallbackPaper)
         return .loaded(NoteBundle(summary: note, drawing: reopened.drawing, document: document,
-                                  readOnly: reopened.readOnly,
+                                  readOnly: reopened.readOnly || strokesUnreadable,
                                   strokesHashAtLoad: strokesData.map(Hashing.sha256Hex)))
     }
 
     /// Saves a note. If `strokes.json` changed on disk since the note was opened (another device
     /// edited it), the save goes into a new copy of the note instead of overwriting that change.
+    /// Never recreates or replaces a companion `.md` that is missing or cannot be read.
     public func saveNote(summary: NoteSummary, drawing: PKDrawing, paper: PaperConfig,
                          textBoxes: [TextBox] = [], expectedStrokesHash: String?) throws -> SaveResult {
         saveLock.lock()
         defer { saveLock.unlock() }
         let strokesURL = sidecarURL(summary.id).appendingPathComponent(Sidecar.strokes)
-        let onDisk = try? FileIO.read(strokesURL)
+        let onDisk: Data?
+        switch FileIO.downloadState(of: strokesURL) {
+        case .missing: onDisk = nil
+        case .notDownloaded: throw VaultError.stillDownloading
+        case .current: onDisk = try FileIO.read(strokesURL)
+        }
         if let onDisk, let doc = try? StrokeDocument.decode(onDisk), doc.schemaVersion > StrokeDocument.currentSchemaVersion {
             throw VaultError.readOnlyNote
         }
@@ -265,20 +297,22 @@ public final class VaultStore: @unchecked Sendable {
             let copy = NoteSummary(id: UUID().uuidString.lowercased(), relativePath: Self.join(summary.folderPath, fileName),
                                    title: String(fileName.dropLast(3)), folderPath: summary.folderPath,
                                    modified: Date(), paper: paper.style)
-            var result = try writeNoteFiles(summary: copy, drawing: drawing, paper: paper, textBoxes: textBoxes, created: Date())
+            var result = try writeNoteFiles(summary: copy, drawing: drawing, paper: paper, textBoxes: textBoxes,
+                                            companion: nil, created: Date())
             result.savedAsCopy = true
             return result
         }
-        let mdURL = try FileIO.safeChild(summary.relativePath, of: root)
-        let created = (try? FileIO.read(mdURL))
-            .flatMap { CompanionMarkdown.parse(String(decoding: $0, as: UTF8.self)) }?.created ?? Date()
-        return try writeNoteFiles(summary: summary, drawing: drawing, paper: paper, textBoxes: textBoxes, created: created)
+        // Read before writing anything: if the note was renamed, moved or locked elsewhere, stop here.
+        let companion = try FileIO.read(try FileIO.safeChild(summary.relativePath, of: root))
+        return try writeNoteFiles(summary: summary, drawing: drawing, paper: paper, textBoxes: textBoxes,
+                                  companion: companion, created: Date())
     }
 
     /// Writes all five files in the order the format requires: the meta file comes after the cache
-    /// it vouches for, so an interrupted save only ever leaves a stale cache.
+    /// it vouches for, so an interrupted save only ever leaves a stale cache. `companion` is the
+    /// current `.md`, or nil for a brand new note.
     private func writeNoteFiles(summary: NoteSummary, drawing: PKDrawing, paper: PaperConfig,
-                                textBoxes: [TextBox], created: Date) throws -> SaveResult {
+                                textBoxes: [TextBox], companion: Data?, created: Date) throws -> SaveResult {
         var document = PencilKitBridge.document(from: drawing, noteId: summary.id, paper: paper, textBoxes: textBoxes)
         let lowestInk = drawing.strokes.isEmpty ? 0 : Double(drawing.bounds.maxY)
         document.paper.canvasHeightPt = max(paper.canvasHeightPt, lowestInk)
@@ -286,28 +320,80 @@ public final class VaultStore: @unchecked Sendable {
         let hash = Hashing.sha256Hex(strokesData)
         let sidecar = sidecarURL(summary.id)
         try FileIO.write(strokesData, to: sidecar.appendingPathComponent(Sidecar.strokes))
-        try FileIO.write(drawing.dataRepresentation(), to: sidecar.appendingPathComponent(Sidecar.pkdrawing))
-        try FileIO.write(try JSONEncoder.sorted.encode(DrawingMeta(strokesSha256: hash)),
-                         to: sidecar.appendingPathComponent(Sidecar.meta))
-        try FileIO.write(Data(SVGRenderer.render(document, includePaper: true).utf8),
-                         to: sidecar.appendingPathComponent(Sidecar.preview))
         let now = Date()
+        do {
+            let cache = drawing.dataRepresentation()
+            try FileIO.write(cache, to: sidecar.appendingPathComponent(Sidecar.pkdrawing))
+            try FileIO.write(try JSONEncoder.sorted.encode(DrawingMeta(strokesSha256: hash, pkdrawingSha256: Hashing.sha256Hex(cache))),
+                             to: sidecar.appendingPathComponent(Sidecar.meta))
+            try FileIO.write(Data(SVGRenderer.render(document, includePaper: true).utf8),
+                             to: sidecar.appendingPathComponent(Sidecar.preview))
+            let mdURL = try FileIO.safeChild(summary.relativePath, of: root)
+            let previewPath = CompanionMarkdown.previewPath(noteRelativePath: summary.relativePath, noteId: summary.id)
+            let markdown: String
+            if let companion {
+                markdown = CompanionMarkdown.patch(String(decoding: companion, as: UTF8.self), id: summary.id, title: summary.title,
+                                                   paper: paper.style, updated: now, relativePreviewPath: previewPath)
+            } else {
+                markdown = CompanionMarkdown.make(id: summary.id, title: summary.title, paper: paper.style,
+                                                  created: created, updated: now, relativePreviewPath: previewPath)
+            }
+            try FileIO.write(Data(markdown.utf8), to: mdURL)
+        } catch {
+            throw VaultError.partialSave(strokesHash: hash)
+        }
         var saved = summary
         saved.modified = now
         saved.paper = paper.style
-        let mdURL = try FileIO.safeChild(summary.relativePath, of: root)
-        let previewPath = CompanionMarkdown.previewPath(noteRelativePath: summary.relativePath, noteId: summary.id)
-        let markdown: String
-        if let existing = try? FileIO.read(mdURL) {
-            markdown = CompanionMarkdown.patch(String(decoding: existing, as: UTF8.self), id: summary.id, title: summary.title,
-                                               paper: paper.style, updated: now, relativePreviewPath: previewPath)
-        } else {
-            markdown = CompanionMarkdown.make(id: summary.id, title: summary.title, paper: paper.style,
-                                              created: created, updated: now, relativePreviewPath: previewPath)
-        }
-        try FileIO.write(Data(markdown.utf8), to: mdURL)
         return SaveResult(summary: saved, strokesHash: hash, savedAsCopy: false)
     }
+
+    // MARK: Recently Deleted
+
+    /// Notes and folders in `.dephx/trash/`, newest first.
+    public func trashedItems() throws -> [TrashedItem] {
+        guard FileManager.default.fileExists(atPath: trashURL.path) else { return [] }
+        let entries = try FileManager.default.contentsOfDirectory(
+            at: trashURL, includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey], options: [])
+        let items: [TrashedItem] = entries.compactMap { url in
+            let fileName = url.lastPathComponent
+            if fileName.hasPrefix(".") { return nil }
+            let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            if !isFolder && url.pathExtension.lowercased() != "md" { return nil }
+            var name = isFolder ? fileName : String(fileName.dropLast(3))
+            var deletedAt = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
+            if let stamp = Self.trashStamp.date(from: String(name.prefix(15))), name.count > 16,
+               name[name.index(name.startIndex, offsetBy: 15)] == "-" {
+                deletedAt = stamp
+                name = String(name.dropFirst(16))
+            }
+            return TrashedItem(fileName: fileName, name: name, isFolder: isFolder, deletedAt: deletedAt)
+        }
+        return items.sorted { $0.deletedAt > $1.deletedAt }
+    }
+
+    /// Puts a deleted note or folder back at the top of the library and returns its new path.
+    /// Never replaces anything: a name already in use gets a number.
+    @discardableResult
+    public func restore(_ item: TrashedItem) throws -> String {
+        let source = trashURL.appendingPathComponent(item.fileName)
+        guard FileManager.default.fileExists(atPath: source.path) else { throw VaultError.notFound(item.name) }
+        let newName = FileIO.uniqueName(base: item.name, ext: item.isFolder ? nil : "md", in: root)
+        try FileIO.move(source, to: root.appendingPathComponent(newName))
+        if item.isFolder {
+            try fixPreviewPaths(inFolder: newName)
+        } else {
+            try repairCompanion(at: root.appendingPathComponent(newName))
+        }
+        return newName
+    }
+
+    private static let trashStamp: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        return formatter
+    }()
 
     // MARK: Vault README
 
@@ -324,7 +410,8 @@ public final class VaultStore: @unchecked Sendable {
         - `preview.svg`: a picture of the page that opens in any browser.
         - `drawing.pkdrawing` and `drawing.meta.json`: a fast-loading copy for Apple devices.
 
-        Deleted notes and folders are moved to `trash/`. Move a `.md` back into a folder to restore it.
+        Deleted notes and folders are moved to `trash/`. Restore them from Recently Deleted in the app,
+        or move a `.md` back into a folder.
 
         """
         try? FileIO.write(Data(text.utf8), to: url)
@@ -344,23 +431,24 @@ public final class VaultStore: @unchecked Sendable {
         let folder = try FileIO.safeChild(path, of: root)
         let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)
         while let item = enumerator?.nextObject() as? URL {
-            guard item.pathExtension.lowercased() == "md",
-                  let raw = try? FileIO.read(item),
-                  let info = CompanionMarkdown.parse(String(decoding: raw, as: UTF8.self)) else { continue }
-            let relative = String(item.standardizedFileURL.path.dropFirst(root.standardizedFileURL.path.count + 1))
-            let note = NoteSummary(id: info.id, relativePath: relative, title: String(item.lastPathComponent.dropLast(3)),
-                                   folderPath: Self.parent(of: relative), modified: Date(), paper: info.paper)
-            try patchCompanion(note)
+            if item.pathExtension.lowercased() == "md" { try repairCompanion(at: item) }
         }
+    }
+
+    /// Rewrites the title and preview link of an app-made `.md` after it moved. Other files are left alone.
+    private func repairCompanion(at url: URL) throws {
+        guard let raw = try? FileIO.read(url),
+              let info = CompanionMarkdown.parse(String(decoding: raw, as: UTF8.self)) else { return }
+        let relative = String(url.standardizedFileURL.path.dropFirst(root.standardizedFileURL.path.count + 1))
+        let note = NoteSummary(id: info.id, relativePath: relative, title: String(url.lastPathComponent.dropLast(3)),
+                               folderPath: Self.parent(of: relative), modified: Date(), paper: info.paper)
+        try patchCompanion(note)
     }
 
     private func moveToTrash(_ url: URL) throws {
         guard FileManager.default.fileExists(atPath: url.path) else { throw VaultError.notFound(url.lastPathComponent) }
         try FileManager.default.createDirectory(at: trashURL, withIntermediateDirectories: true)
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let base = "\(formatter.string(from: Date()))-\(url.deletingPathExtension().lastPathComponent)"
+        let base = "\(Self.trashStamp.string(from: Date()))-\(url.deletingPathExtension().lastPathComponent)"
         let ext = url.pathExtension.isEmpty ? nil : url.pathExtension
         try FileIO.move(url, to: trashURL.appendingPathComponent(FileIO.uniqueName(base: base, ext: ext, in: trashURL)))
     }
@@ -375,9 +463,15 @@ public final class VaultStore: @unchecked Sendable {
     }
 }
 
+/// `drawing.meta.json`: vouches that the fast-load copy matches strokes.json. Both hashes must match
+/// before the copy is used; a meta without `pkdrawing_sha256` is treated as stale.
 struct DrawingMeta: Codable {
     var strokesSha256: String
-    enum CodingKeys: String, CodingKey { case strokesSha256 = "strokes_sha256" }
+    var pkdrawingSha256: String?
+    enum CodingKeys: String, CodingKey {
+        case strokesSha256 = "strokes_sha256"
+        case pkdrawingSha256 = "pkdrawing_sha256"
+    }
 }
 
 extension JSONEncoder {

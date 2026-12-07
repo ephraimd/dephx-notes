@@ -75,9 +75,25 @@ public struct SaveResult: Sendable {
     public var savedAsCopy: Bool
 }
 
+/// A deleted note or folder waiting in `.dephx/trash/`, shown as Recently Deleted.
+public struct TrashedItem: Identifiable, Hashable, Sendable {
+    /// The item's name inside the trash folder, e.g. "20261208-101500-Ideas.md".
+    public var fileName: String
+    /// The name the person knew it by, e.g. "Ideas".
+    public var name: String
+    public var isFolder: Bool
+    public var deletedAt: Date
+    public var id: String { fileName }
+}
+
 public enum VaultError: Error, Equatable {
     case notFound(String)
     case cannotMoveFolderIntoItself
     case cannotTrashVaultRoot
     case readOnlyNote
+    /// The newest version of a note file is still coming down from iCloud Drive; try again shortly.
+    case stillDownloading
+    /// The save stopped part way. `strokes.json` was written with this hash, so the next save of the
+    /// same note must expect it rather than treat it as a change from another device.
+    case partialSave(strokesHash: String)
 }

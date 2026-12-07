@@ -142,16 +142,21 @@ public enum FileIO {
         return inner.isEmpty ? nil : String(inner)
     }
 
+    /// Only the newest version counts as current: an older local copy (iCloud's "downloaded" status)
+    /// must not be opened or saved over while a newer one is on its way.
     public static func downloadState(of url: URL) -> DownloadState {
         if FileManager.default.fileExists(atPath: url.path) {
             let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey])
-            if values?.isUbiquitousItem == true, values?.ubiquitousItemDownloadingStatus == .notDownloaded {
-                return .notDownloaded
-            }
-            return .current
+            guard values?.isUbiquitousItem == true else { return .current }
+            return state(forUbiquitousStatus: values?.ubiquitousItemDownloadingStatus)
         }
         if FileManager.default.fileExists(atPath: placeholderURL(for: url).path) { return .notDownloaded }
         return .missing
+    }
+
+    static func state(forUbiquitousStatus status: URLUbiquitousItemDownloadingStatus?) -> DownloadState {
+        guard let status else { return .current }
+        return status == .current ? .current : .notDownloaded
     }
 
     /// Asks iCloud Drive to bring a cloud-only file onto this device. Safe to call for local files.

@@ -21,7 +21,7 @@ Sample notes and their expected outputs live in `docs/fixtures/`. Every implemen
         └── <note-uuid>/
             ├── strokes.json         # canonical ink, text boxes, paper (cross-OS source of truth)
             ├── drawing.pkdrawing    # Apple PencilKit cache, used only when its hash matches
-            ├── drawing.meta.json    # {"strokes_sha256": "<hex of strokes.json bytes>"}
+            ├── drawing.meta.json    # {"pkdrawing_sha256": "<hex>", "strokes_sha256": "<hex>"}
             └── preview.svg          # vector preview for viewers without the app
 ```
 
@@ -114,9 +114,10 @@ Pixel-eraser partial strokes are written as separate visible sub-strokes. Text b
 
 ## Reopening rules
 
-1. Read `strokes.json`. If it is missing, an Apple app may fall back to a `.pkdrawing` if one exists; otherwise the note has no ink. If it exists but cannot be read, open the note read-only so it is never overwritten (never crash).
-2. On Apple platforms, if `drawing.pkdrawing` exists and `drawing.meta.json.strokes_sha256` equals the SHA-256 of the current `strokes.json` bytes, load the `.pkdrawing` (exact). Otherwise rebuild the drawing from `strokes.json`.
+1. Read `strokes.json`. If it is missing, an Apple app may fall back to a `.pkdrawing` if one exists. If neither is there yet, the ink has not finished syncing: wait for it and never open the note as a blank editable page, because saving that page would replace the real ink when it arrives. If `strokes.json` exists but cannot be read, open the note read-only so it is never overwritten (never crash).
+2. On Apple platforms, load `drawing.pkdrawing` (exact) only when `drawing.meta.json` has `strokes_sha256` equal to the SHA-256 of the current `strokes.json` bytes **and** `pkdrawing_sha256` equal to the SHA-256 of the current `.pkdrawing` bytes. Sync can deliver the files in any order, so both checks are needed. A meta file without `pkdrawing_sha256` (written before it was added) counts as stale. Otherwise rebuild the drawing from `strokes.json`.
 3. Any app that edits ink must rewrite `strokes.json`. If it cannot write a `.pkdrawing`, it must delete `drawing.meta.json` (or leave it stale), which makes Apple apps rebuild from `strokes.json`.
 4. A newer `schema_version` than the app understands must open read-only, never be overwritten.
 5. Writers save in this order: `strokes.json`, `drawing.pkdrawing`, `drawing.meta.json`, `preview.svg`, companion `.md`. The meta file comes after the cache it vouches for, so an interrupted save only ever leaves a stale cache, which rule 2 rebuilds.
-6. Two `.md` files with the same `id` (for example a copy made in the Files app) must not share ink. An app that finds a duplicate gives one of them a new `id` and copies the sidecar folder to match.
+6. A writer never creates or replaces the companion `.md` of an existing note. If it is missing (renamed or moved elsewhere) or cannot be read, the save stops before writing anything.
+7. Two `.md` files with the same `id` (for example a copy made in the Files app) must not share ink. An app that finds a duplicate gives one of them a new `id` and copies the sidecar folder to match.

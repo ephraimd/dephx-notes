@@ -1,0 +1,73 @@
+# XcodeGen spec. Generate the project with: cd apple && xcodegen generate
+# The generated DephxNotes.xcodeproj is not committed.
+name: DephxNotes
+options:
+  bundleIdPrefix: com.dephx
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "2"
+    IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+packages:
+  DephxKit:
+    path: DephxKit
+targets:
+  DephxNotes:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: DephxNotes
+    dependencies:
+      - package: DephxKit
+    info:
+      path: DephxNotes/Info.plist
+      properties:
+        CFBundleDisplayName: Dephx Notes
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UILaunchScreen:
+          UIColorName: ""
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dephx.notes
+        PRODUCT_NAME: DephxNotes
+        TARGETED_DEVICE_FAMILY: "2"
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        CODE_SIGN_STYLE: Automatic
+  DephxNotesTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: DephxNotesTests
+    dependencies:
+      - target: DephxNotes
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.dephx.notes.tests
+        TARGETED_DEVICE_FAMILY: "2"
+schemes:
+  DephxNotes:
+    build:
+      targets:
+        DephxNotes: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - DephxNotesTests

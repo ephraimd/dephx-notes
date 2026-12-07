@@ -1,0 +1,29 @@
+{
+  "schema_version": 2,
+  "note_id": "3e4f5a6b-7c8d-4e9f-8a0b-2c3d4e5f6a7b",
+  "paper": {
+    "style": "dotted",
+    "density": "wide",
+    "line_spacing_pt": 40.0,
+    "canvas_width_pt": 820.0,
+    "canvas_height_pt": 1000.0
+  },
+  "layers": [
+    { "id": "background", "visible": true }
+  ],
+  "strokes": [
+    {
+      "tool": "pen",
+      "ink_identifier": "com.apple.ink.pen",
+      "color_rgba": [0.0, 0.0, 0.0, 1.0],
+      "base_width_pt": 2.0,
+      "transform": [1, 0, 0, 1, 0, 0],
+      "layer": "background",
+      "points": [
+        [60.0, 60.0, 0.5, 1.1, 0.3, 2.0, 0.0, 2.0, 1.0, 1.0, 0.0, 0.42],
+        [90.0, 70.0, 0.5, 1.1, 0.3, 2.0, 0.02, 2.0, 1.0, 1.0, 0.0, 0.42]
+      ]
+    }
+  ],
+  "text_boxes": []
+}

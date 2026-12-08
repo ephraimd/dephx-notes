@@ -14,14 +14,14 @@ struct FolderSidebar: View {
         List(selection: $model.selectedFolder) {
             FolderRow(path: "", name: "All Notes", symbol: "square.grid.2x2", count: model.noteCount(in: ""),
                       isDropTarget: dropTarget == "", dropLabel: "Move to top level")
-                .tag(Optional(""))
+                .tag("")
                 .contextMenu { menu(for: "") }
                 .dropDestination(for: String.self) { ids, _ in drop(ids, into: "") } isTargeted: { dropTarget = $0 ? "" : nil }
             OutlineGroup(model.root.children, id: \.relativePath, children: \.childrenOrNil) { folder in
                 FolderRow(path: folder.relativePath, name: folder.name, symbol: "folder",
                           count: model.noteCount(in: folder.relativePath),
                           isDropTarget: dropTarget == folder.relativePath)
-                    .tag(Optional(folder.relativePath))
+                    .tag(folder.relativePath)
                     .contextMenu { menu(for: folder.relativePath) }
                     .dropDestination(for: String.self) { ids, _ in drop(ids, into: folder.relativePath) } isTargeted: {
                         dropTarget = $0 ? folder.relativePath : (dropTarget == folder.relativePath ? nil : dropTarget)
@@ -30,7 +30,7 @@ struct FolderSidebar: View {
             Section {
                 Label("Recently Deleted", systemImage: "trash")
                     .badge(model.trashed.count)
-                    .tag(Optional(AppModel.recentlyDeleted))
+                    .tag(AppModel.recentlyDeleted)
             }
         }
         .listStyle(.sidebar)
@@ -46,7 +46,7 @@ struct FolderSidebar: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Button {
-                    Task { await model.createFolder(in: model.currentFolder) }
+                    folderAction = .create(model.currentFolder)
                 } label: {
                     Label("New Folder", systemImage: "folder.badge.plus").font(.headline)
                 }
@@ -61,7 +61,7 @@ struct FolderSidebar: View {
 
     @ViewBuilder
     private func menu(for path: String) -> some View {
-        Button { Task { await model.createFolder(in: path) } } label: {
+        Button { folderAction = .create(path) } label: {
             Label(path.isEmpty ? "New Folder" : "New Subfolder", systemImage: "folder.badge.plus")
         }
         if !path.isEmpty {
@@ -106,12 +106,15 @@ private struct FolderRow: View {
 
 /// A folder action waiting on the person: a name to type, a destination to pick, or a delete to confirm.
 enum FolderAction: Identifiable, Equatable {
+    /// A new folder inside this parent, created once it has a name.
+    case create(String)
     case rename(String)
     case move(String)
     case delete(String)
 
     var id: String {
         switch self {
+        case .create(let p): "create:\(p)"
         case .rename(let p): "rename:\(p)"
         case .move(let p): "move:\(p)"
         case .delete(let p): "delete:\(p)"

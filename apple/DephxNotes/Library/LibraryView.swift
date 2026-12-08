@@ -38,7 +38,7 @@ struct LibraryView: View {
         .alert(renameTitle, isPresented: renameShown) {
             TextField("Name", text: $nameText)
             Button("Cancel", role: .cancel) { clearActions() }
-            Button("Rename") { commitRename() }
+            Button(isCreatingFolder ? "Create" : "Rename") { commitRename() }
         }
         .alert(deleteTitle, isPresented: deleteShown) {
             Button("Cancel", role: .cancel) { clearActions() }
@@ -59,6 +59,8 @@ struct LibraryView: View {
 
     private func prepare(folder action: FolderAction?) {
         switch action {
+        case .create:
+            nameText = ""
         case .rename(let path):
             nameText = model.displayName(of: path)
         case .delete(let path):
@@ -85,6 +87,7 @@ struct LibraryView: View {
 
     private var renameShown: Binding<Bool> {
         Binding(get: {
+            if isCreatingFolder { return true }
             if case .rename = folderAction { return true }
             if case .rename = noteAction { return true }
             return false
@@ -110,7 +113,13 @@ struct LibraryView: View {
                 set: { if $0 == nil { noteAction = nil } })
     }
 
+    private var isCreatingFolder: Bool {
+        if case .create = folderAction { return true }
+        return false
+    }
+
     private var renameTitle: String {
+        if isCreatingFolder { return "New Folder" }
         if case .rename = folderAction { return "Rename Folder" }
         return "Rename Note"
     }
@@ -125,6 +134,7 @@ struct LibraryView: View {
 
     private func commitRename() {
         let name = nameText
+        if case .create(let parent) = folderAction { Task { await model.createFolder(named: name, in: parent) } }
         if case .rename(let path) = folderAction { Task { await model.renameFolder(path, to: name) } }
         if case .rename(let note) = noteAction { Task { await model.renameNote(note, to: name) } }
         clearActions()

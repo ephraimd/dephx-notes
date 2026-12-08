@@ -159,8 +159,10 @@ final class AppModel {
 
     // MARK: Folder actions
 
-    func createFolder(in parent: String) async {
-        if let path = await perform("The folder could not be created.", { try $0.createFolder(named: "New Folder", in: parent) }) {
+    func createFolder(named name: String, in parent: String) async {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let folderName = trimmed.isEmpty ? "New Folder" : trimmed
+        if let path = await perform("The folder could not be created.", { try $0.createFolder(named: folderName, in: parent) }) {
             selectedFolder = path
         }
     }
@@ -230,7 +232,6 @@ final class AppModel {
 enum Preferences {
     static let paperStyleKey = "paper.style"
     static let paperDensityKey = "paper.density"
-    static let drawWithFingerKey = "drawWithFinger"
     static let galleryModeKey = "gallery.mode"
 
     static var defaultPaper: PaperConfig {

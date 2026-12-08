@@ -21,12 +21,14 @@ struct MoveSheet: View {
                         HStack {
                             Label(row.name, systemImage: row.path.isEmpty ? "square.grid.2x2" : "folder")
                                 .padding(.leading, CGFloat(row.depth) * 24)
+                                .opacity(row.path == currentFolder ? 0.4 : 1)
                             Spacer()
                             if row.path == currentFolder {
                                 Text("Current folder").font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
-                        .foregroundStyle(row.path == currentFolder ? .secondary : .primary)
+                        // No fixed text colour on rows: a selected row must keep its white text.
+                        .disabled(row.path == currentFolder)
                         .tag(row.path)
                         .selectionDisabled(row.path == currentFolder)
                     }

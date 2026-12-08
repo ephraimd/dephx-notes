@@ -38,6 +38,10 @@ struct FolderGallery: View {
                                     }
                                 }
                             }
+                            // The shelf runs to the screen edges, so a tile cut off at the edge reads
+                            // as "scroll for more" rather than as a layout mistake.
+                            .contentMargins(.horizontal, 32, for: .scrollContent)
+                            .padding(.horizontal, -32)
                         }
                         if notes.isEmpty {
                             Text("No notes in this folder yet.").foregroundStyle(.secondary)

@@ -27,6 +27,7 @@ final class CopyRulesTests: XCTestCase {
     func testNoEmDashesOrEnDashesAnywhere() throws {
         let targets = files(under: "apple", extensions: ["swift", "yml", "md", "plist", "json"])
             + files(under: "docs", extensions: ["md", "json", "svg"])
+            + ["README.md", "LICENSE", "CLAUDE.md"].map { repoRoot.appendingPathComponent($0) }
         XCTAssertFalse(targets.isEmpty)
         for url in targets {
             let text = try String(contentsOf: url, encoding: .utf8)

@@ -48,6 +48,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Your notes are regular files in this folder. Choosing a different folder does not move or delete them.")
                 }
+                AboutSection()
             }
             // Menu pickers keep the colour they were built with; rebuild the form so every value
             // takes the new color at once.

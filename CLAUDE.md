@@ -38,7 +38,7 @@ dephx-notes/
 
 - Logic tests (fast, run on the Mac host): `swift test --package-path apple/DephxKit`
 - Generate the Xcode project: `cd apple && xcodegen generate`
-- Build the iPad app for the simulator: `xcodebuild -project apple/DephxNotes.xcodeproj -scheme DephxNotes -destination 'platform=iOS Simulator,name=iPad Pro 11-inch (M4)' build`
+- Build the iPad app for the simulator: `xcodebuild -project apple/DephxNotes.xcodeproj -scheme DephxNotes -destination 'platform=iOS Simulator,name=iPad Pro 11-inch (M5)' build` (the M4 simulator only has iOS 18.0; add `,OS=18.0` with the M4 to test the iPadOS 18 path)
 - Install on a real iPad: open `apple/DephxNotes.xcodeproj` in Xcode, pick your Personal Team under Signing, choose the iPad, Run. Free-account installs expire after 7 days; Run again to refresh. Notes are unaffected.
 
 ## Non-negotiable constraints

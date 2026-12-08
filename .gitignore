@@ -36,3 +36,6 @@ apple/DephxNotesShared/Sources/DephxCoreFFI/generated/
 *.sqlite-shm
 .env
 .claude/worktrees/
+
+# Personal settings for skills (team ID, device)
+skills/*/config.local

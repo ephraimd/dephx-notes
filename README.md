@@ -85,6 +85,12 @@ a free Apple Account, an iPad on iPadOS 18 or later, and a cable.
 7 days. Your notes are not affected. Connect the iPad and press **Run** again to renew it for
 another 7 days. A paid Apple Developer membership extends this to a year.
 
+To skip the cable and Xcode after the first install, `skills/reinstall-ipad/reinstall.sh` renews
+it for you: `now` renews at once, and `schedule-on` checks once a day and renews when 3 days
+are left, with a Mac notification whenever it renews or fails (`schedule-off` stops it). The steps, written so
+you can also hand them to an AI agent, are in
+[skills/reinstall-ipad/SKILL.md](skills/reinstall-ipad/SKILL.md).
+
 ## For developers
 
 The project is pure Swift: SwiftUI for the app, PencilKit for the ink, and no third-party

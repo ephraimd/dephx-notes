@@ -123,13 +123,26 @@ renew() {
     notify "Dephx Notes renewed" "It opens on $name until $(pretty "$expires")."
 }
 
+# True when Dephx Notes is running on the iPad. Installing replaces the app, and iPadOS closes
+# it on the spot, so a renewal while someone is writing would cut them off mid-sentence.
+app_running() {
+    local json="$WORK/processes.json"
+    xcrun devicectl device info processes --device "$1" --json-output "$json" >/dev/null 2>&1 || return 1
+    grep -q '/DephxNotes.app/' "$json"
+}
+
 scheduled() {
-    local expires left
+    local expires left found
     expires="$(installed_expiry)"
     if [ -n "$expires" ]; then
         left=$(( ($(epoch "$expires") - $(date +%s)) / 86400 ))
         if [ "$left" -gt "$RENEW_DAYS_BEFORE" ]; then
             log "Daily check: $left days left, nothing to do."
+            return 0
+        fi
+        # With more than a day to spare, wait rather than close the app while it is open.
+        if [ "$left" -ge 1 ] && found="$(find_ipad 2>/dev/null)" && app_running "${found%%$'\t'*}"; then
+            log "Daily check: $left days left, but Dephx Notes is open on the iPad. Trying again tomorrow."
             return 0
         fi
     fi

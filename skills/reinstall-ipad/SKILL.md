@@ -24,6 +24,10 @@ Run these from anywhere; they find the project themselves.
 `now` takes a few minutes (it builds the app). Run it in the background if your tools time
 out sooner, and read the log afterwards.
 
+Installing replaces the app, and iPadOS closes it instantly if it is open: to the person it
+looks like a crash, and the last second or two of writing may not be saved. Before `now`,
+ask them to finish what they are writing, and never run it repeatedly to test something.
+
 ## One-time setup (skip if `config.local` exists in this folder)
 
 1. Needs a Mac with Xcode (signed in to the Apple Account under Xcode > Settings > Accounts)
@@ -47,6 +51,8 @@ The person asked that nothing run in the background without them knowing, so kee
 - Once a day (at `SCHEDULE_HOUR`, or when the Mac next wakes) it checks how long the install
   has left and does nothing until 3 days or fewer remain. That is a renewal about every 4
   days.
+- If Dephx Notes is open on the iPad, it waits for the next day instead of closing it, until
+  less than a day is left.
 - Every renewal shows a Mac notification saying until when the app will open. Every failed
   attempt shows one saying why and when the app will stop opening.
 - If the project folder is moved or deleted, the job removes itself.

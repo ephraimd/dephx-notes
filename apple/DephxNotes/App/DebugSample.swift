@@ -8,7 +8,6 @@ import DephxKit
 struct DebugLaunchOptions {
     var paper: PaperConfig = .default
     var zoomFactor: CGFloat = 1
-    var drawWithFinger = false
     var sample = false
 
     static func current(defaults: UserDefaults = .standard) -> DebugLaunchOptions {
@@ -22,7 +21,6 @@ struct DebugLaunchOptions {
         }
         let zoom = defaults.double(forKey: "debugZoom")
         if zoom > 0 { options.zoomFactor = CGFloat(zoom) }
-        options.drawWithFinger = defaults.bool(forKey: "debugFinger")
         options.sample = defaults.bool(forKey: "debugSample")
         return options
     }
@@ -86,7 +84,6 @@ enum DebugSampleDrawing {
 extension AppModel {
     func startDebugSample() {
         let options = DebugLaunchOptions.current()
-        if options.drawWithFinger { UserDefaults.standard.set(true, forKey: Preferences.drawWithFingerKey) }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("dephx-debug-notes")
         try? FileManager.default.removeItem(at: root)
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

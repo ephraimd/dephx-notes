@@ -4,7 +4,6 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(Preferences.drawWithFingerKey) private var drawWithFinger = false
     @State private var paper = Preferences.defaultPaper
     @State private var confirmChange = false
 
@@ -23,13 +22,6 @@ struct SettingsView: View {
                     Text("New notes")
                 } footer: {
                     Text("Each note keeps its own paper. You can change it on the page with Lines & Grids.")
-                }
-                Section {
-                    Toggle("Draw with Finger", isOn: $drawWithFinger)
-                } footer: {
-                    Text(drawWithFinger
-                         ? "Your finger draws. Use two fingers to scroll."
-                         : "Apple Pencil draws and your finger scrolls the page.")
                 }
                 Section {
                     LabeledContent("Notes folder", value: model.vaultName)

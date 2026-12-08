@@ -8,10 +8,12 @@ struct NoteScreen: View {
     let folderName: String
     let onClose: () -> Void
 
-    @AppStorage(Preferences.drawWithFingerKey) private var drawWithFinger = false
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var commands = CanvasCommands()
     @FocusState private var isEditingTitle: Bool
+    /// The title is a plain label until tapped, so it never takes focus (and the keyboard) by itself.
+    @State private var showsTitleField = false
+    @State private var showsPaper = false
     @State private var initialDrawing: PKDrawing
     @State private var closing = false
     @State private var closeFailed = false
@@ -27,7 +29,6 @@ struct NoteScreen: View {
         NavigationStack {
             CanvasView(initialDrawing: initialDrawing,
                        paper: controller.paper,
-                       drawWithFinger: drawWithFinger,
                        readOnly: controller.readOnly,
                        initialZoomFactor: Self.debugZoomFactor,
                        commands: commands,
@@ -39,13 +40,16 @@ struct NoteScreen: View {
                 .toolbar { toolbar }
                 .safeAreaInset(edge: .top, spacing: 0) { banner }
                 .onChange(of: isEditingTitle) { _, editing in
-                    if !editing {
-                        Task { await controller.commitTitle() }
-                        commands.focusPage()
-                    }
+                    if !editing { finishTitleEditing() }
+                }
+                .onChange(of: showsPaper) { _, open in
+                    if !open { commands.focusPage() }
                 }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .background { controller.saveBeforeBackground() }
+                    if phase == .background {
+                        Task { await controller.commitTitle() }
+                        controller.saveBeforeBackground()
+                    }
                 }
                 .confirmationDialog("Your latest writing is not saved", isPresented: $closeFailed, titleVisibility: .visible) {
                     Button("Try Again") { close() }
@@ -83,14 +87,26 @@ struct NoteScreen: View {
         }
         ToolbarItem(placement: .principal) {
             VStack(spacing: 0) {
-                TextField("Title", text: $controller.title)
-                    .font(.headline)
-                    .multilineTextAlignment(.center)
-                    .focused($isEditingTitle)
-                    .submitLabel(.done)
-                    .onSubmit { isEditingTitle = false }
+                if showsTitleField {
+                    TextField("Title", text: $controller.title)
+                        .font(.headline)
+                        .multilineTextAlignment(.center)
+                        .focused($isEditingTitle)
+                        .submitLabel(.done)
+                        // Focus changes inside a toolbar are not always reported, so Return finishes directly.
+                        .onSubmit { finishTitleEditing() }
+                        .onAppear { isEditingTitle = true }
+                        .frame(minWidth: 200, idealWidth: 360, maxWidth: 420)
+                } else {
+                    Button { showsTitleField = true } label: {
+                        Text(controller.title).font(.headline).foregroundStyle(.primary).lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
                     .disabled(controller.readOnly)
-                    .frame(minWidth: 200, idealWidth: 360, maxWidth: 420)
+                    .frame(maxWidth: 420)
+                    .accessibilityLabel("Title: \(controller.title)")
+                    .accessibilityHint(controller.readOnly ? "" : "Double-tap to rename this note")
+                }
                 Text(controller.statusText)
                     .font(.caption)
                     .foregroundStyle(controller.saveState == .failed ? Color.red : .secondary)
@@ -105,7 +121,8 @@ struct NoteScreen: View {
                 .disabled(!commands.canRedo || controller.readOnly)
                 .keyboardShortcut("z", modifiers: [.command, .shift])
             PaperPicker(paper: Binding(get: { controller.paper },
-                                       set: { controller.setPaper($0.style, $0.density) }))
+                                       set: { controller.setPaper($0.style, $0.density) }),
+                        showing: $showsPaper)
                 .disabled(controller.readOnly)
             if !controller.readOnly {
                 Toggle(isOn: Binding(get: { commands.isToolPaletteVisible },
@@ -131,9 +148,18 @@ struct NoteScreen: View {
         }
     }
 
+    private func finishTitleEditing() {
+        guard showsTitleField else { return }
+        showsTitleField = false
+        isEditingTitle = false
+        Task { await controller.commitTitle() }
+        commands.focusPage()
+    }
+
     private func close() {
         closing = true
         isEditingTitle = false
+        showsTitleField = false
         Task {
             await controller.commitTitle()
             if await controller.saveForClose() {

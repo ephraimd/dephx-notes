@@ -1,5 +1,6 @@
 import DephxKit
 import Observation
+import OSLog
 import PencilKit
 import UIKit
 
@@ -31,6 +32,7 @@ final class NoteController {
     @ObservationIgnored private var revision = 0
 
     static let saveDelay: Duration = .milliseconds(1500)
+    private static let log = Logger(subsystem: "com.dephx.notes", category: "note")
 
     init(bundle: NoteBundle, store: VaultStore) {
         summary = bundle.summary
@@ -90,7 +92,11 @@ final class NoteController {
     func commitTitle() async {
         guard !readOnly else { title = summary.title; return }
         guard FileIO.cleanTitle(title) != summary.title else { title = summary.title; return }
-        if let renamed = try? await session.rename(to: title) { summary = renamed }
+        do {
+            summary = try await session.rename(to: title)
+        } catch {
+            Self.log.error("Rename failed: \(String(describing: error), privacy: .public)")
+        }
         title = summary.title
     }
 
@@ -133,6 +139,7 @@ final class NoteController {
                 scheduleSave()
             }
         } catch {
+            Self.log.error("Save failed: \(String(describing: error), privacy: .public)")
             saveState = .failed
         }
     }

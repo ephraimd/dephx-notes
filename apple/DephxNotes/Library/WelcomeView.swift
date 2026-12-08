@@ -17,6 +17,7 @@ struct WelcomeView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(reconnect ? "Reconnect your notes folder" : "Write by hand. Keep the files.")
                     .font(.largeTitle.bold())
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(reconnect
                      ? "The folder your notes were in can no longer be opened. It may have been moved or renamed. Choose it again and everything will be where you left it."
                      : "Choose where your notes live. Every note is saved as regular files in that folder, so you can see them in the Files app and keep them even without this app.")
@@ -62,6 +63,8 @@ private struct ChoiceButton: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.headline).foregroundStyle(.primary)
                     Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }

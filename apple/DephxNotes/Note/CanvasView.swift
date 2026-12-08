@@ -49,7 +49,12 @@ final class CanvasCommands: ObservableObject {
     /// Gives the page keyboard focus again so the tool palette comes back (for example after
     /// editing the title).
     func focusPage() {
-        canvas?.becomeFirstResponder()
+        // Wait one turn of the run loop: whatever had focus (the title field, a popover) is still
+        // letting go of it, and taking it now would be undone.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let canvas, let coordinator else { return }
+            coordinator.setToolPaletteVisible(isToolPaletteVisible, for: canvas)
+        }
     }
 
     func refresh() {
@@ -70,7 +75,6 @@ struct CanvasView: UIViewRepresentable {
     /// `onDrawingChange`, so the drawing is never reset while open.
     let initialDrawing: PKDrawing
     var paper: PaperConfig
-    var drawWithFinger: Bool
     /// A read-only note can be scrolled and zoomed but not written on.
     var readOnly: Bool = false
     /// Starting zoom relative to fitting the page width (1 = fit).
@@ -85,7 +89,9 @@ struct CanvasView: UIViewRepresentable {
     func makeUIView(context: Context) -> PageCanvasView {
         let canvas = PageCanvasView(paper: paper, zoomFactor: initialZoomFactor)
         canvas.drawing = initialDrawing
-        canvas.drawingPolicy = drawWithFinger ? .anyInput : .pencilOnly
+        // One switch decides whether a finger draws: Draw with Finger in the tool palette, as in
+        // Apple Notes. `.default` follows it; with the palette hidden, only Apple Pencil draws.
+        canvas.drawingPolicy = .default
         canvas.drawingGestureRecognizer.isEnabled = !readOnly
         canvas.delegate = context.coordinator
         commands.canvas = canvas
@@ -104,8 +110,6 @@ struct CanvasView: UIViewRepresentable {
     func updateUIView(_ canvas: PageCanvasView, context: Context) {
         context.coordinator.onDrawingChange = onDrawingChange
         canvas.paper = paper
-        let policy: PKCanvasViewDrawingPolicy = drawWithFinger ? .anyInput : .pencilOnly
-        if canvas.drawingPolicy != policy { canvas.drawingPolicy = policy }
         if canvas.drawingGestureRecognizer.isEnabled == readOnly { canvas.drawingGestureRecognizer.isEnabled = !readOnly }
     }
 
@@ -150,9 +154,17 @@ struct CanvasView: UIViewRepresentable {
         }
 
         func toolPickerVisibilityDidChange(_ toolPicker: PKToolPicker) {
+            // The palette also hides whenever the page loses focus (a menu opens, the title is edited).
+            // That is not the person hiding it, so only changes while the page has focus count.
+            guard commands.canvas?.isFirstResponder == true else { return }
             if commands.isToolPaletteVisible != toolPicker.isVisible {
                 commands.isToolPaletteVisible = toolPicker.isVisible
             }
+        }
+
+        /// Writing on the page takes focus back, so the palette returns as the person left it.
+        func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+            if !canvasView.isFirstResponder { canvasView.becomeFirstResponder() }
         }
 
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {

@@ -123,14 +123,14 @@ docs/fixtures/                                # sample notes every future app mu
 - Note card long-press menu: Rename, Move to Folder, Delete. Dragging a note card onto a sidebar folder moves it.
 - Empty folder state with **New Note**. Delete prompts: `Delete "Work"? 4 notes and 2 other files will move to the Dephx trash folder.`
 - Thumbnails: `ThumbnailCache` (OS caches dir, keyed by note id + modified time), rendered off-main in light appearance.
-- Settings: default paper, Draw with Finger, change folder.
+- Settings: default paper, change folder. Draw with Finger is the tool palette's own switch, as in Apple Notes (no second copy in Settings).
 - [ ] `xcodegen generate` and `xcodebuild ... build` succeed. Launch in the simulator, create folders, subfolders and notes, move a note, screenshot grid and list. Commit.
 
 ### Task 6: The writing canvas
 
 **Files:** `DephxNotes/Note/NoteScreen.swift`, `NoteController.swift`, `CanvasView.swift`, `PaperView.swift`, `PaperPicker.swift`
 
-- `CanvasView` (`UIViewRepresentable`): one `PKCanvasView`, `drawingPolicy = .pencilOnly` (`.anyInput` when Draw with Finger is on), clear background, `PKToolPicker` held strongly and shown when the note opens (all inks, erasers, lasso, ruler, colors; Pencil double-tap and squeeze come with it), `maximumSupportedContentVersion = .latest`. Fixed logical page width from `paper.canvasWidthPt`, minimum zoom = fit width, pinch up to 3x fit. Content height grows after each stroke to `max(2 x viewport, drawing.bounds.maxY + viewport)` in page points times zoom, keeping `contentOffset`.
+- `CanvasView` (`UIViewRepresentable`): one `PKCanvasView`, `drawingPolicy = .default` (follows the palette's Draw with Finger switch; Pencil only while the palette is hidden), clear background, `PKToolPicker` held strongly and shown when the note opens (all inks, erasers, lasso, ruler, colors; Pencil double-tap and squeeze come with it), `maximumSupportedContentVersion = .latest`. Fixed logical page width from `paper.canvasWidthPt`, minimum zoom = fit width, pinch up to 3x fit. Content height grows after each stroke to `max(2 x viewport, drawing.bounds.maxY + viewport)` in page points times zoom, keeping `contentOffset`.
 - `PaperView` behind the ink (inserted at index 0). Its frame and scale are updated in `scrollViewDidZoom` and `scrollViewDidScroll` so lines stay locked to ink at every zoom; draws only the visible rect. Built and checked first, since it is the riskiest piece.
 - `NoteController`: owns drawing, paper, title; marks dirty on change; debounced save 1.5 s after the last change, plus on leaving the note and on app background (inside a background task); saves go through one serial queue; read-only notes show a notice and never save; title rename on commit.
 - Toolbar: title field, Lines & Grids menu (Blank, Lines narrow/medium/wide, Grid small/medium/large, Dots), undo, redo, Done. Save failure banner with **Retry**.

@@ -233,6 +233,7 @@ enum Preferences {
     static let paperStyleKey = "paper.style"
     static let paperDensityKey = "paper.density"
     static let galleryModeKey = "gallery.mode"
+    static let themeKey = "appearance.theme"
 
     static var defaultPaper: PaperConfig {
         let defaults = UserDefaults.standard

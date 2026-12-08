@@ -107,7 +107,7 @@ private struct SubfolderTile: View {
             HStack(spacing: 12) {
                 Image(systemName: "folder.fill")
                     .font(.title2)
-                    .foregroundStyle(Color.accentColor.opacity(0.85))
+                    .foregroundStyle(.tint.opacity(0.85))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(folder.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)

@@ -81,8 +81,8 @@ private struct PaperChoices: View {
                     .frame(width: 84, height: 64)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(selected ? Color.accentColor : Color(.separator), lineWidth: selected ? 2.5 : 1))
-                Text(title).font(.caption).foregroundStyle(selected ? Color.accentColor : .primary)
+                        .strokeBorder(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.separator)), lineWidth: selected ? 2.5 : 1))
+                Text(title).font(.caption).foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
             }
         }
         .buttonStyle(.plain)

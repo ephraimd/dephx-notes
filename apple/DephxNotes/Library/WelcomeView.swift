@@ -8,11 +8,10 @@ struct WelcomeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            Image(systemName: "pencil.and.scribble")
-                .font(.system(size: 30, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 56, height: 56)
-                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14))
+            Image("LogoMark")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 96, height: 96)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 10) {
                 Text(reconnect ? "Reconnect your notes folder" : "Write by hand. Keep the files.")
@@ -57,7 +56,7 @@ private struct ChoiceButton: View {
             HStack(spacing: 16) {
                 Image(systemName: symbol)
                     .font(.title2)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(.tint)
                     .frame(width: 32)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
@@ -76,6 +75,6 @@ private struct ChoiceButton: View {
         .buttonStyle(.plain)
         .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16)
-            .strokeBorder(prominent ? Color.accentColor : Color(.separator), lineWidth: prominent ? 2 : 1))
+            .strokeBorder(prominent ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.separator)), lineWidth: prominent ? 2 : 1))
     }
 }

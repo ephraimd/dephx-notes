@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var paper = Preferences.defaultPaper
     @State private var confirmChange = false
+    @AppStorage(Preferences.themeKey) private var theme = AppTheme.standard
 
     var body: some View {
         NavigationStack {
@@ -24,12 +25,33 @@ struct SettingsView: View {
                     Text("Each note keeps its own paper. You can change it on the page with Lines & Grids.")
                 }
                 Section {
+                    Picker("Color", selection: $theme) {
+                        ForEach(AppTheme.allCases) { option in
+                            Label {
+                                Text(option.name)
+                            } icon: {
+                                Circle().fill(option.accent).frame(width: 22, height: 22)
+                            }
+                            .tag(option)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } header: {
+                    Text("Color")
+                } footer: {
+                    Text("Changes the color of buttons, folders and selections. Your notes and paper stay as they are.")
+                }
+                Section {
                     LabeledContent("Notes folder", value: model.vaultName)
                     Button("Choose a Different Folder") { confirmChange = true }
                 } footer: {
                     Text("Your notes are regular files in this folder. Choosing a different folder does not move or delete them.")
                 }
             }
+            // Menu pickers keep the colour they were built with; rebuild the form so every value
+            // takes the new color at once.
+            .id(theme)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

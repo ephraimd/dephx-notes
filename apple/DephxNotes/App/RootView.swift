@@ -5,6 +5,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(Preferences.themeKey) private var theme = AppTheme.standard
 
     var body: some View {
         @Bindable var model = model
@@ -20,7 +21,7 @@ struct RootView: View {
                 LibraryView()
             }
         }
-        .tint(.dephxAccent)
+        .tint(theme.accent)
         .fullScreenCover(item: $model.openNote) { note in
             if let store = model.store {
                 NoteLoader(note: note, store: store)
@@ -82,13 +83,4 @@ private struct NoteLoader: View {
                 }
         }
     }
-}
-
-extension Color {
-    /// The one accent: ink blue, a little lighter in Dark Mode so it stays readable.
-    static let dephxAccent = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.48, green: 0.62, blue: 0.98, alpha: 1)
-            : UIColor(red: 0.14, green: 0.28, blue: 0.72, alpha: 1)
-    })
 }

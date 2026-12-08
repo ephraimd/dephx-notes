@@ -95,10 +95,10 @@ private struct FolderRow: View {
             Text(isDropTarget ? dropLabel : "\(count)")
                 .font(.subheadline)
                 .fontWeight(isDropTarget ? .semibold : .regular)
-                .foregroundStyle(isDropTarget ? Color.accentColor : .secondary)
+                .foregroundStyle(isDropTarget ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
         }
         .padding(.vertical, 2)
-        .listRowBackground(isDropTarget ? RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.15)) : nil)
+        .listRowBackground(isDropTarget ? RoundedRectangle(cornerRadius: 10).fill(.tint.opacity(0.15)) : nil)
         .accessibilityElement(children: .combine)
         .accessibilityValue("\(count) notes")
     }

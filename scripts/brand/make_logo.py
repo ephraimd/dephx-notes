@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Draws the Dephx Notes logo: an olive branch that writes.
 
-The branch is the pen. Its stem sharpens into a fountain pen nib, olive leaves sweep back
-along it like the feathers of a quill, and the nib is finishing a handwritten line with a
-cursive loop in it. Everything is computed here so the shapes stay the same at every size.
+The branch is the pen, the way the oldest pens were: a stick cut to a sharp point. The
+end of the olive branch is whittled to a point with the pale cut wood showing, leaves sweep
+back along it, and the point is finishing a handwritten line with a cursive loop in it. Everything is computed here so the shapes stay the same at every size.
 
 Writes, into design/brand/:
   logo-mark.svg         olive mark, transparent background (for light surfaces)
@@ -77,14 +77,15 @@ def smoothstep(a, b, x):
 
 
 def stem_width(s):
-    """The branch: full weight where it meets the nib, tapering to a fine growing tip."""
+    """The branch: full weight where it meets the point, tapering to a fine growing tip."""
     return 7 + 33 * (1 - smoothstep(0.0, 1.0, s)) ** 0.8
 
 
 def ink_width(s):
     """The written line: it starts as a hairline and gains weight as the pen presses on
-    towards the nib, with a little swell where the loop turns."""
-    return 3 + 14 * smoothstep(0.0, 0.35, s) + 5 * math.exp(-((s - 0.33) / 0.08) ** 2)
+    towards the point, with a little swell where the loop turns."""
+    return (3 + 14 * smoothstep(0.0, 0.35, s) + 5 * math.exp(-((s - 0.33) / 0.08) ** 2)
+            - 7 * smoothstep(0.86, 1.0, s))
 
 
 def stroke_outline(path, width_fn):
@@ -119,16 +120,16 @@ def leaf(base, angle, length, width_ratio=0.21):
 
 # The drawing ----------------------------------------------------------------------------
 
-# The pen is held as a right hand holds it: nib at the bottom, top leaning up and to the right.
-NIB_TIP = (600, 760)
-PEN_AXIS = math.radians(-52)          # from the nib towards the top of the branch
-NIB_LENGTH = 190
-NIB_WIDTH = 120
+# The pen is held as a right hand holds it: point at the bottom, top leaning up and to the right.
+TIP = (600, 760)
+PEN_AXIS = math.radians(-52)          # from the point towards the top of the branch
+POINT_LENGTH = 170                      # how long the whittled point is
+POINT_WIDTH = 40                        # the branch's full weight, where the cut begins
 STEM_LENGTH = 580
 STEM_BEND = 30                        # how far the branch bows away from a straight line
 
-# The line the pen has just written, left to right, ending at the nib: a hairline start,
-# one cursive loop, then an easy wave into the nib.
+# The line the pen has just written, left to right, ending at the point: a hairline start,
+# one cursive loop, then an easy wave into the point.
 INK_POINTS = [
     (176, 796), (250, 762), (300, 712), (310, 660), (282, 634),
     (248, 652), (240, 712), (272, 772), (338, 800), (414, 790), (478, 768),
@@ -154,40 +155,39 @@ def rotate(v, angle):
     return (v[0] * math.cos(angle) - v[1] * math.sin(angle), v[0] * math.sin(angle) + v[1] * math.cos(angle))
 
 
-def nib_path():
-    """A fountain pen nib, tip at NIB_TIP, with its slit and breather hole cut through."""
+def point_path():
+    """The whittled point: the branch cut to a sharp tip at TIP, and the pale face the
+    knife left on it. Returns (point, cut face, where the bark begins)."""
     u = (math.cos(PEN_AXIS), math.sin(PEN_AXIS))   # along the pen, away from the tip
     n = (-u[1], u[0])                               # across the pen
-    L, W = NIB_LENGTH, NIB_WIDTH
+    L, W = POINT_LENGTH, POINT_WIDTH
 
     def at(x, y):
-        return (NIB_TIP[0] + n[0] * x * W + u[0] * y * L, NIB_TIP[1] + n[1] * x * W + u[1] * y * L)
+        return (TIP[0] + n[0] * x * W + u[0] * y * L, TIP[1] + n[1] * x * W + u[1] * y * L)
 
     f = lambda p: f"{p[0]:.1f},{p[1]:.1f}"
-    outline = (f"M{f(at(0, 0))} "
-               f"C{f(at(0.10, 0.18))} {f(at(0.50, 0.40))} {f(at(0.50, 0.70))} "
-               f"L{f(at(0.40, 1.0))} "
-               f"Q{f(at(0, 1.10))} {f(at(-0.40, 1.0))} "
-               f"L{f(at(-0.50, 0.70))} "
-               f"C{f(at(-0.50, 0.40))} {f(at(-0.10, 0.18))} {f(at(0, 0))} Z")
-    # The slit runs from just behind the tip to the breather hole.
-    slit = (f"M{f(at(-0.012, 0.07))} L{f(at(0.012, 0.07))} L{f(at(0.016, 0.55))} "
-            f"L{f(at(-0.016, 0.55))} Z")
-    hx, hy = at(0, 0.60)
-    r = W * 0.075
-    hole = (f"M{hx - r:.1f},{hy:.1f} a{r:.1f},{r:.1f} 0 1,0 {2 * r:.1f},0 "
-            f"a{r:.1f},{r:.1f} 0 1,0 {-2 * r:.1f},0 Z")
-    return f"{outline} {slit}", hole, at(0, 1.0)
+    # The bark side keeps the branch's round and meets the bark heading straight along the
+    # pen; the other side is the knife's straight cut.
+    point = f"M{f(at(0, 0))} Q{f(at(0.5, 0.55))} {f(at(0.5, 1.0))} L{f(at(-0.5, 1.0))} Z"
+    # The bare wood the cut exposed: it runs along the cut edge from the tip and curves back
+    # to the bark where the cut ends.
+    face = (f"M{f(at(0, 0.02))} L{f(at(-0.5, 0.98))} "
+            f"C{f(at(-0.28, 1.0))} {f(at(0.10, 0.82))} {f(at(0.14, 0.56))} "
+            f"C{f(at(0.14, 0.34))} {f(at(0.06, 0.14))} {f(at(0, 0.02))} Z")
+    # The bark starts just inside the point, so its square end is hidden and nothing shows
+    # at the join.
+    return point, face, at(0, 0.92)
 
 
 def stem_points(base):
-    """The branch rises from the nib's base along the pen's axis, bowing gently."""
+    """The branch rises from where the bark begins along the pen's axis, bowing gently."""
     u = (math.cos(PEN_AXIS), math.sin(PEN_AXIS))
     n = (-u[1], u[0])
     pts = []
     for k in range(5):
         t = k / 4
-        bow = STEM_BEND * math.sin(math.pi * t)
+        # Leaves the point straight along its axis, so bark and cut meet without a step.
+        bow = STEM_BEND * math.sin(math.pi * t) ** 2
         pts.append((base[0] + u[0] * STEM_LENGTH * t + n[0] * bow,
                     base[1] + u[1] * STEM_LENGTH * t + n[1] * bow))
     return pts
@@ -210,10 +210,10 @@ def mark_elements(ink, fruit):
     ink_line = catmull_rom(INK_POINTS)
     add(stroke_outline(ink_line, ink_width))
 
-    nib, hole, base = nib_path()
-    add(nib, rule=' fill-rule="evenodd"')
-    # The hole lies inside the nib, so it is cut from the same path but not measured.
-    parts[-1] = parts[-1].replace(f'd="{nib}"', f'd="{nib} {hole}"')
+    point, face, base = point_path()
+    add(point)
+    # The cut face lies inside the point, so it is drawn but not measured.
+    parts.append(f'<path d="{face}" fill="{fruit}"/>')
 
     stem = catmull_rom(stem_points(base))
     lengths = arc_lengths(stem)

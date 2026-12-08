@@ -1,0 +1,18 @@
+# Copy this file to config.local in the same folder and fill it in.
+# config.local is kept out of git, so your team ID and iPad name stay on your Mac.
+
+# Your free Personal Team ID: 10 letters and numbers. SKILL.md shows how to find it.
+TEAM_ID=""
+
+# Optional: the iPad's name (as shown in Finder) or its identifier. Leave empty to use the
+# only iPad paired with this Mac.
+DEVICE=""
+
+# What gets installed: the last commit on this branch, never unsaved or uncommitted edits.
+BRANCH="main"
+
+# The daily check renews the install once this many days or fewer are left (of 7).
+RENEW_DAYS_BEFORE=3
+
+# The hour (0 to 23) the daily check runs. If the Mac is asleep, it runs when it wakes.
+SCHEDULE_HOUR=20

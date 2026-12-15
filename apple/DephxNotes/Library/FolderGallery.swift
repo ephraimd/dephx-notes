@@ -6,6 +6,7 @@ import SwiftUI
 struct FolderGallery: View {
     @Environment(AppModel.self) private var model
     let path: String
+    @Binding var folderAction: FolderAction?
     @Binding var noteAction: NoteAction?
     @AppStorage(Preferences.galleryModeKey) private var mode = "grid"
 
@@ -34,7 +35,8 @@ struct FolderGallery: View {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 14) {
                                     ForEach(subfolders) { folder in
-                                        SubfolderTile(folder: folder, count: model.noteCount(in: folder.relativePath))
+                                        SubfolderTile(folder: folder, count: model.noteCount(in: folder.relativePath),
+                                                      action: $folderAction)
                                     }
                                 }
                             }
@@ -101,6 +103,7 @@ private struct SubfolderTile: View {
     @Environment(AppModel.self) private var model
     let folder: FolderNode
     let count: Int
+    @Binding var action: FolderAction?
 
     var body: some View {
         Button { model.selectedFolder = folder.relativePath } label: {
@@ -120,6 +123,8 @@ private struct SubfolderTile: View {
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color(.separator).opacity(0.6)))
         }
         .buttonStyle(.plain)
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14))
+        .contextMenu { FolderMenu(path: folder.relativePath, action: $action) }
         .dropDestination(for: String.self) { ids, _ in
             Task { for id in ids { await model.moveNote(id: id, to: folder.relativePath) } }
             return !ids.isEmpty

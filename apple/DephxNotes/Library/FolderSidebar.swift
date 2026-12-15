@@ -15,14 +15,14 @@ struct FolderSidebar: View {
             FolderRow(path: "", name: "All Notes", symbol: "square.grid.2x2", count: model.noteCount(in: ""),
                       isDropTarget: dropTarget == "", dropLabel: "Move to top level")
                 .tag("")
-                .contextMenu { menu(for: "") }
+                .contextMenu { FolderMenu(path: "", action: $folderAction) }
                 .dropDestination(for: String.self) { ids, _ in drop(ids, into: "") } isTargeted: { dropTarget = $0 ? "" : nil }
             OutlineGroup(model.root.children, id: \.relativePath, children: \.childrenOrNil) { folder in
                 FolderRow(path: folder.relativePath, name: folder.name, symbol: "folder",
                           count: model.noteCount(in: folder.relativePath),
                           isDropTarget: dropTarget == folder.relativePath)
                     .tag(folder.relativePath)
-                    .contextMenu { menu(for: folder.relativePath) }
+                    .contextMenu { FolderMenu(path: folder.relativePath, action: $folderAction) }
                     .dropDestination(for: String.self) { ids, _ in drop(ids, into: folder.relativePath) } isTargeted: {
                         dropTarget = $0 ? folder.relativePath : (dropTarget == folder.relativePath ? nil : dropTarget)
                     }
@@ -36,39 +36,14 @@ struct FolderSidebar: View {
         .listStyle(.sidebar)
         .navigationTitle("Folders")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
-            }
-        }
-        .safeAreaInset(edge: .bottom) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(model.isLocalVault ? "Saved as regular files on this iPad" : "Saved as regular files in \(model.vaultName)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     folderAction = .create(model.currentFolder)
                 } label: {
-                    Label("New Folder", systemImage: "folder.badge.plus").font(.headline)
+                    Label("New Folder", systemImage: "folder.badge.plus")
                 }
-                .frame(minHeight: 44)
+                Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.bar)
-        }
-    }
-
-    @ViewBuilder
-    private func menu(for path: String) -> some View {
-        Button { folderAction = .create(path) } label: {
-            Label(path.isEmpty ? "New Folder" : "New Subfolder", systemImage: "folder.badge.plus")
-        }
-        if !path.isEmpty {
-            Button { folderAction = .rename(path) } label: { Label("Rename", systemImage: "pencil") }
-            Button { folderAction = .move(path) } label: { Label("Move", systemImage: "folder") }
-            Divider()
-            Button(role: .destructive) { folderAction = .delete(path) } label: { Label("Delete Folder", systemImage: "trash") }
         }
     }
 
@@ -77,6 +52,24 @@ struct FolderSidebar: View {
         guard !ids.isEmpty else { return false }
         Task { for id in ids { await model.moveNote(id: id, to: path) } }
         return true
+    }
+}
+
+/// Long-press menu shared by the folder sidebar and subfolder cards in the folder view.
+struct FolderMenu: View {
+    let path: String
+    @Binding var action: FolderAction?
+
+    var body: some View {
+        Button { action = .create(path) } label: {
+            Label(path.isEmpty ? "New Folder" : "New Subfolder", systemImage: "folder.badge.plus")
+        }
+        if !path.isEmpty {
+            Button { action = .rename(path) } label: { Label("Rename", systemImage: "pencil") }
+            Button { action = .move(path) } label: { Label("Move", systemImage: "folder") }
+            Divider()
+            Button(role: .destructive) { action = .delete(path) } label: { Label("Delete Folder", systemImage: "trash") }
+        }
     }
 }
 

@@ -20,7 +20,6 @@ final class AppModel {
     private(set) var root = FolderNode(relativePath: "", name: "All Notes")
     private(set) var notes: [NoteSummary] = []
     private(set) var vaultName = ""
-    private(set) var isLocalVault = false
     private(set) var trashed: [TrashedItem] = []
     /// The sidebar selection: a folder path ("" is All Notes) or `recentlyDeleted`.
     var selectedFolder: String? = ""
@@ -76,8 +75,8 @@ final class AppModel {
 
     private func connect(_ url: URL) {
         store = VaultStore(root: url)
-        isLocalVault = url.standardizedFileURL == VaultAccess.localVaultURL.standardizedFileURL
-        vaultName = isLocalVault ? "On My iPad" : url.lastPathComponent
+        let isLocal = url.standardizedFileURL == VaultAccess.localVaultURL.standardizedFileURL
+        vaultName = isLocal ? "On My iPad" : url.lastPathComponent
         phase = .ready
         refresh()
     }

@@ -20,7 +20,7 @@ struct LibraryView: View {
                 if model.selectedFolder == AppModel.recentlyDeleted {
                     RecentlyDeletedView()
                 } else {
-                    FolderGallery(path: model.selectedFolder ?? "", noteAction: $noteAction)
+                    FolderGallery(path: model.selectedFolder ?? "", folderAction: $folderAction, noteAction: $noteAction)
                 }
             }
         }

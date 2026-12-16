@@ -43,16 +43,134 @@ public enum PencilKitBridge {
 
     // MARK: - PKDrawing -> StrokeDocument
 
+    /// Reuses converted stroke records and their encoded JSON bytes for strokes whose underlying
+    /// path, ink, color, transform and seed have not changed since the previous save. Retains the
+    /// previous save's paths during lookup so object identifiers cannot be reused, and drops
+    /// erased strokes on every pass so memory stays bounded to the open note.
+    public final class StrokeCache {
+        private struct Key: Hashable {
+            let pathId: ObjectIdentifier
+            let inkIdentifier: String
+            let colorRGBA: [Double]
+            let transform: [Double]
+            let randomSeed: UInt32
+        }
+
+        private struct Entry {
+            let path: PKStrokePath
+            let record: StrokeRecord
+            let json: Data
+        }
+
+        private static let encoder: JSONEncoder = {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            return encoder
+        }()
+        private static let emptyStrokesToken = Data("\"strokes\":[]".utf8)
+        private static let strokesOpen = Data("\"strokes\":[".utf8)
+        private static let comma = Data(",".utf8)
+        private static let closeBracket = Data("]".utf8)
+
+        private var entries: [Key: Entry] = [:]
+
+        public init() {}
+
+        var count: Int { entries.count }
+
+        func convert(_ strokes: [PKStroke]) -> [StrokeRecord] {
+            (try? convertWithJSON(strokes).records) ?? strokes.flatMap { PencilKitBridge.records(for: $0) }
+        }
+
+        /// Converts the drawing and assembles `strokes.json` bytes by splicing cached per-stroke
+        /// JSON into the document shell. Byte-for-byte identical to `StrokeDocument.encodedJSON()`.
+        func encodeDocument(from drawing: PKDrawing, noteId: String, paper: PaperConfig,
+                            textBoxes: [TextBox]) throws -> (document: StrokeDocument, json: Data) {
+            let (records, strokeJSONs) = try convertWithJSON(drawing.strokes)
+            let document = StrokeDocument(noteId: noteId, paper: paper, strokes: records, textBoxes: textBoxes)
+            let shell = try StrokeDocument(noteId: noteId, paper: paper, strokes: [], textBoxes: textBoxes).encodedJSON()
+            guard !strokeJSONs.isEmpty, let range = shell.range(of: Self.emptyStrokesToken) else {
+                return (document, strokeJSONs.isEmpty ? shell : try document.encodedJSON())
+            }
+            let strokesBytes = strokeJSONs.reduce(0) { $0 + $1.count } + max(0, strokeJSONs.count - 1)
+            var out = Data()
+            out.reserveCapacity(shell.count + strokesBytes)
+            out.append(shell[..<range.lowerBound])
+            out.append(Self.strokesOpen)
+            for (index, item) in strokeJSONs.enumerated() {
+                if index > 0 { out.append(Self.comma) }
+                out.append(item)
+            }
+            out.append(Self.closeBracket)
+            out.append(shell[range.upperBound...])
+            return (document, out)
+        }
+
+        private func convertWithJSON(_ strokes: [PKStroke]) throws -> (records: [StrokeRecord], jsons: [Data]) {
+            var next: [Key: Entry] = [:]
+            next.reserveCapacity(strokes.count)
+            var records: [StrokeRecord] = []
+            records.reserveCapacity(strokes.count)
+            var jsons: [Data] = []
+            jsons.reserveCapacity(strokes.count)
+            var colorCache: [ObjectIdentifier: [Double]] = [:]
+
+            for stroke in strokes {
+                guard stroke.mask == nil else {
+                    let pieces = PencilKitBridge.records(for: stroke)
+                    for piece in pieces {
+                        records.append(piece)
+                        jsons.append(try Self.encoder.encode(piece))
+                    }
+                    continue
+                }
+                let colorId = ObjectIdentifier(stroke.ink.color)
+                let colorRGBA: [Double]
+                if let cachedColor = colorCache[colorId] {
+                    colorRGBA = cachedColor
+                } else {
+                    let computed = PencilKitBridge.lightSRGBComponents(of: stroke.ink.color).map { PencilKitBridge.round($0, 3) }
+                    colorCache[colorId] = computed
+                    colorRGBA = computed
+                }
+                let t = stroke.transform
+                let key = Key(
+                    pathId: ObjectIdentifier(stroke.path._bridgeToObjectiveC()),
+                    inkIdentifier: stroke.ink.inkType.rawValue,
+                    colorRGBA: colorRGBA,
+                    transform: [t.a, t.b, t.c, t.d, t.tx, t.ty].map { Double($0) },
+                    randomSeed: stroke.randomSeed
+                )
+                if let cached = entries[key] {
+                    next[key] = cached
+                    records.append(cached.record)
+                    jsons.append(cached.json)
+                } else {
+                    let converted = PencilKitBridge.records(for: stroke, colorRGBA: colorRGBA)
+                    for piece in converted {
+                        let json = try Self.encoder.encode(piece)
+                        if converted.count == 1 {
+                            next[key] = Entry(path: stroke.path, record: piece, json: json)
+                        }
+                        records.append(piece)
+                        jsons.append(json)
+                    }
+                }
+            }
+            entries = next
+            return (records, jsons)
+        }
+    }
+
     public static func document(from drawing: PKDrawing, noteId: String, paper: PaperConfig,
-                                textBoxes: [TextBox]) -> StrokeDocument {
-        StrokeDocument(noteId: noteId, paper: paper,
-                       strokes: drawing.strokes.flatMap(records(for:)),
-                       textBoxes: textBoxes)
+                                textBoxes: [TextBox], cache: StrokeCache? = nil) -> StrokeDocument {
+        let converted = cache?.convert(drawing.strokes) ?? drawing.strokes.flatMap { records(for: $0) }
+        return StrokeDocument(noteId: noteId, paper: paper, strokes: converted, textBoxes: textBoxes)
     }
 
     /// One record per visible piece. A pixel-erased stroke carries a mask; the format has no masks,
     /// so each visible range becomes its own unmasked stroke.
-    private static func records(for stroke: PKStroke) -> [StrokeRecord] {
+    private static func records(for stroke: PKStroke, colorRGBA: [Double]? = nil) -> [StrokeRecord] {
         let path = stroke.path
         let pieces: [[PKStrokePoint]]
         if stroke.mask == nil {
@@ -60,7 +178,7 @@ public enum PencilKitBridge {
         } else {
             pieces = stroke.maskedPathRanges.map { visiblePoints(of: path, in: $0) }
         }
-        return pieces.filter { !$0.isEmpty }.map { record(for: stroke, points: $0) }
+        return pieces.filter { !$0.isEmpty }.map { record(for: stroke, points: $0, colorRGBA: colorRGBA) }
     }
 
     /// Parametric values on a stroke path run from 0 at the first control point to count - 1 at the last.
@@ -77,12 +195,13 @@ public enum PencilKitBridge {
         return points
     }
 
-    private static func record(for stroke: PKStroke, points: [PKStrokePoint]) -> StrokeRecord {
+    private static func record(for stroke: PKStroke, points: [PKStrokePoint], colorRGBA: [Double]? = nil) -> StrokeRecord {
         let t = stroke.transform
         let averageWidth = points.map { Double($0.size.width) }.reduce(0, +) / Double(points.count)
+        let rgba = colorRGBA ?? lightSRGBComponents(of: stroke.ink.color).map { round($0, 3) }
         return StrokeRecord(tool: toolName(for: stroke.ink.inkType),
                             inkIdentifier: stroke.ink.inkType.rawValue,
-                            colorRGBA: lightSRGBComponents(of: stroke.ink.color).map { round($0, 3) },
+                            colorRGBA: rgba,
                             baseWidthPt: round(averageWidth, 2),
                             transform: [t.a, t.b, t.c, t.d, t.tx, t.ty].map { Double($0) },
                             randomSeed: stroke.randomSeed,
@@ -112,14 +231,21 @@ public enum PencilKitBridge {
         return (Double(value) * scale).rounded() / scale
     }
 
+    private static let srgbColorSpace = CGColorSpace(name: CGColorSpace.sRGB)
+    #if canImport(UIKit)
+    private static let lightTraits = UITraitCollection(userInterfaceStyle: .light)
+    #else
+    private static let lightAppearance = NSAppearance(named: .aqua)
+    #endif
+
     /// The color as it looks in light appearance, in sRGB, clamped to 0...1.
     static func lightSRGBComponents(of color: PlatformColor) -> [Double] {
-        guard let srgb = CGColorSpace(name: CGColorSpace.sRGB) else { return [0, 0, 0, 1] }
+        guard let srgb = srgbColorSpace else { return [0, 0, 0, 1] }
         #if canImport(UIKit)
-        let resolved = color.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)).cgColor
+        let resolved = color.resolvedColor(with: lightTraits).cgColor
         #else
         var resolved = color.cgColor
-        NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance { resolved = color.cgColor }
+        lightAppearance?.performAsCurrentDrawingAppearance { resolved = color.cgColor }
         #endif
         guard let components = resolved.converted(to: srgb, intent: .defaultIntent, options: nil)?.components,
               components.count >= 4 else { return [0, 0, 0, 1] }

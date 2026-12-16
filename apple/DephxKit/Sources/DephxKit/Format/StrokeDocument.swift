@@ -181,4 +181,26 @@ public struct StrokeDocument: Codable, Equatable, Sendable {
     public static func decode(_ data: Data) throws -> StrokeDocument {
         try JSONDecoder().decode(StrokeDocument.self, from: data)
     }
+
+    private static let schemaVersionKey = Data("\"schema_version\"".utf8)
+
+    /// Reads `schema_version` from the file prefix in constant time without parsing thousands of
+    /// strokes, falling back to full decoding only when an external writer placed the key later.
+    static func peekSchemaVersion(_ data: Data) -> Int? {
+        let prefix = data.prefix(1024)
+        if let keyRange = prefix.range(of: schemaVersionKey) {
+            var i = keyRange.upperBound
+            let end = prefix.endIndex
+            while i < end, prefix[i] == 0x20 || prefix[i] == 0x09 || prefix[i] == 0x0A || prefix[i] == 0x0D { i += 1 }
+            guard i < end, prefix[i] == 0x3A /* ':' */ else { return (try? decode(data))?.schemaVersion }
+            i += 1
+            while i < end, prefix[i] == 0x20 || prefix[i] == 0x09 || prefix[i] == 0x0A || prefix[i] == 0x0D { i += 1 }
+            let start = i
+            while i < end, prefix[i] >= 0x30 && prefix[i] <= 0x39 { i += 1 }
+            if i > start, let version = Int(String(decoding: prefix[start..<i], as: UTF8.self)) {
+                return version
+            }
+        }
+        return (try? decode(data))?.schemaVersion
+    }
 }

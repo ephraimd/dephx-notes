@@ -5,8 +5,9 @@ import PencilKit
 import UIKit
 
 /// One open note: its ink, paper and title, and when to save them. Saves run off the main thread
-/// through a `NoteSession`, one at a time and in order, 1.5 seconds after the last change, when the
-/// note closes, and when the app goes to the background.
+/// through a `NoteSession`, one at a time and in order, 3 seconds after the last change, when the
+/// note closes, and when the app goes to the background. The external preview picture is only
+/// redrawn when closing or leaving the app so mid-writing saves stay fast and light.
 @MainActor
 @Observable
 final class NoteController {
@@ -30,8 +31,9 @@ final class NoteController {
     @ObservationIgnored private var textBoxes: [TextBox]
     @ObservationIgnored private var debounce: Task<Void, Never>?
     @ObservationIgnored private var revision = 0
+    @ObservationIgnored private var previewPending = false
 
-    static let saveDelay: Duration = .milliseconds(1500)
+    static let saveDelay: Duration = .milliseconds(3000)
     private static let log = Logger(subsystem: "com.dephx.notes", category: "note")
 
     init(bundle: NoteBundle, store: VaultStore) {
@@ -84,7 +86,7 @@ final class NoteController {
         debounce = Task { [weak self] in
             try? await Task.sleep(for: Self.saveDelay)
             guard !Task.isCancelled else { return }
-            await self?.save()
+            await self?.save(includePreview: false)
         }
     }
 
@@ -104,11 +106,22 @@ final class NoteController {
 
     /// Saves now if anything changed. Safe to call repeatedly: the session runs saves in order and
     /// each one uses the note's latest name and file state.
-    func save() async {
+    func save(includePreview: Bool = true) async {
         debounce?.cancel()
-        guard !readOnly, saveState != .saved else { return }
-        await write { session, drawing, paper, boxes in
-            try await session.save(drawing: drawing, paper: paper, textBoxes: boxes)
+        guard !readOnly else { return }
+        if saveState == .saved {
+            if includePreview, previewPending {
+                do {
+                    try await session.flushPreviewIfNeeded()
+                    previewPending = false
+                } catch {
+                    Self.log.error("Preview update failed: \(String(describing: error), privacy: .public)")
+                }
+            }
+            return
+        }
+        await write(includesPreview: includePreview) { session, drawing, paper, boxes in
+            try await session.save(drawing: drawing, paper: paper, textBoxes: boxes, writePreview: includePreview)
         }
     }
 
@@ -116,16 +129,18 @@ final class NoteController {
     func saveAsCopy() async {
         debounce?.cancel()
         guard !readOnly else { return }
-        await write { session, drawing, paper, boxes in
+        await write(includesPreview: true) { session, drawing, paper, boxes in
             try await session.saveAsCopy(drawing: drawing, paper: paper, textBoxes: boxes)
         }
     }
 
-    private func write(_ work: (NoteSession, PKDrawing, PaperConfig, [TextBox]) async throws -> SaveResult) async {
+    private func write(includesPreview: Bool,
+                       _ work: (NoteSession, PKDrawing, PaperConfig, [TextBox]) async throws -> SaveResult) async {
         let savingRevision = revision
         saveState = .saving
         do {
             let result = try await work(session, drawing, paper, textBoxes)
+            previewPending = !(includesPreview || result.savedAsCopy)
             if result.savedAsCopy, result.summary.id != summary.id {
                 notice = "Your writing is saved as \"\(result.summary.title)\" in the same folder, and you are now writing in it."
                 title = result.summary.title
@@ -147,7 +162,7 @@ final class NoteController {
     /// Saves until nothing is left unsaved, for closing the note. Returns false if saving failed.
     func saveForClose() async -> Bool {
         for _ in 0..<5 {
-            await save()
+            await save(includePreview: true)
             if saveState == .saved || readOnly { return true }
             if saveState == .failed { return false }
         }
@@ -156,11 +171,11 @@ final class NoteController {
 
     /// Saves while the app moves to the background, asking iPadOS for time to finish.
     func saveBeforeBackground() {
-        guard !readOnly, saveState != .saved else { return }
+        guard !readOnly, saveState != .saved || previewPending else { return }
         let task = BackgroundTime()
         task.begin()
         Task {
-            await save()
+            await save(includePreview: true)
             task.end()
         }
     }

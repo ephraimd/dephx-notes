@@ -192,9 +192,9 @@ public final class VaultStore: @unchecked Sendable {
                                   title: String(fileName.dropLast(3)), folderPath: folderPath,
                                   modified: Date(), paper: paper.style)
         writeVaultReadmeIfNeeded()
-        let result = try writeNoteFiles(summary: summary, drawing: PKDrawing(), paper: paper, textBoxes: [],
-                                        companion: nil, created: Date())
-        return result.summary
+        let written = try writeNoteFiles(summary: summary, drawing: PKDrawing(), paper: paper, textBoxes: [],
+                                         companion: nil, created: Date(), writePreview: true, strokeCache: nil)
+        return written.result.summary
     }
 
     public func renameNote(_ note: NoteSummary, to title: String) throws -> NoteSummary {
@@ -277,8 +277,21 @@ public final class VaultStore: @unchecked Sendable {
     /// Saves a note. If `strokes.json` changed on disk since the note was opened (another device
     /// edited it), the save goes into a new copy of the note instead of overwriting that change.
     /// Never recreates or replaces a companion `.md` that is missing or cannot be read.
+    /// Pass `writePreview: false` during mid-writing autosaves to skip redrawing `preview.svg`
+    /// until the note closes or moves to the background.
     public func saveNote(summary: NoteSummary, drawing: PKDrawing, paper: PaperConfig,
-                         textBoxes: [TextBox] = [], expectedStrokesHash: String?) throws -> SaveResult {
+                         textBoxes: [TextBox] = [], expectedStrokesHash: String?,
+                         writePreview: Bool = true,
+                         strokeCache: PencilKitBridge.StrokeCache? = nil) throws -> SaveResult {
+        try saveNoteWithDocument(summary: summary, drawing: drawing, paper: paper, textBoxes: textBoxes,
+                                 expectedStrokesHash: expectedStrokesHash, writePreview: writePreview,
+                                 strokeCache: strokeCache).result
+    }
+
+    func saveNoteWithDocument(summary: NoteSummary, drawing: PKDrawing, paper: PaperConfig,
+                              textBoxes: [TextBox] = [], expectedStrokesHash: String?,
+                              writePreview: Bool = true,
+                              strokeCache: PencilKitBridge.StrokeCache? = nil) throws -> (result: SaveResult, document: StrokeDocument) {
         saveLock.lock()
         defer { saveLock.unlock() }
         let strokesURL = sidecarURL(summary.id).appendingPathComponent(Sidecar.strokes)
@@ -288,48 +301,71 @@ public final class VaultStore: @unchecked Sendable {
         case .notDownloaded: throw VaultError.stillDownloading
         case .current: onDisk = try FileIO.read(strokesURL)
         }
-        if let onDisk, let doc = try? StrokeDocument.decode(onDisk), doc.schemaVersion > StrokeDocument.currentSchemaVersion {
+        if let onDisk, let version = StrokeDocument.peekSchemaVersion(onDisk), version > StrokeDocument.currentSchemaVersion {
             throw VaultError.readOnlyNote
         }
         if let onDisk, Hashing.sha256Hex(onDisk) != expectedStrokesHash {
-            return try writeCopy(of: summary, drawing: drawing, paper: paper, textBoxes: textBoxes)
+            return try writeCopy(of: summary, drawing: drawing, paper: paper, textBoxes: textBoxes, strokeCache: strokeCache)
         }
         // Read before writing anything: if the note was renamed, moved or locked elsewhere, stop here.
         let companion = try FileIO.read(try FileIO.safeChild(summary.relativePath, of: root))
         return try writeNoteFiles(summary: summary, drawing: drawing, paper: paper, textBoxes: textBoxes,
-                                  companion: companion, created: Date())
+                                  companion: companion, created: Date(), writePreview: writePreview,
+                                  strokeCache: strokeCache)
     }
 
     /// Saves the page as a new note next to the original ("Ideas 2"), leaving the original untouched.
     public func saveCopy(of summary: NoteSummary, drawing: PKDrawing, paper: PaperConfig,
-                         textBoxes: [TextBox] = []) throws -> SaveResult {
+                         textBoxes: [TextBox] = [],
+                         strokeCache: PencilKitBridge.StrokeCache? = nil) throws -> SaveResult {
         saveLock.lock()
         defer { saveLock.unlock() }
-        return try writeCopy(of: summary, drawing: drawing, paper: paper, textBoxes: textBoxes)
+        return try writeCopy(of: summary, drawing: drawing, paper: paper, textBoxes: textBoxes, strokeCache: strokeCache).result
+    }
+
+    /// Renders and writes only `preview.svg` for a note whose strokes are already saved on disk.
+    public func writePreview(for noteId: String, document: StrokeDocument) throws {
+        saveLock.lock()
+        defer { saveLock.unlock() }
+        try FileIO.write(Data(SVGRenderer.render(document, includePaper: true).utf8),
+                         to: sidecarURL(noteId).appendingPathComponent(Sidecar.preview))
     }
 
     private func writeCopy(of summary: NoteSummary, drawing: PKDrawing, paper: PaperConfig,
-                           textBoxes: [TextBox]) throws -> SaveResult {
+                           textBoxes: [TextBox],
+                           strokeCache: PencilKitBridge.StrokeCache?) throws -> (result: SaveResult, document: StrokeDocument) {
         let folder = try FileIO.safeChild(summary.folderPath, of: root)
         let fileName = FileIO.uniqueName(base: summary.title, ext: "md", in: folder)
         let copy = NoteSummary(id: UUID().uuidString.lowercased(), relativePath: Self.join(summary.folderPath, fileName),
                                title: String(fileName.dropLast(3)), folderPath: summary.folderPath,
                                modified: Date(), paper: paper.style)
-        var result = try writeNoteFiles(summary: copy, drawing: drawing, paper: paper, textBoxes: textBoxes,
-                                        companion: nil, created: Date())
-        result.savedAsCopy = true
-        return result
+        var written = try writeNoteFiles(summary: copy, drawing: drawing, paper: paper, textBoxes: textBoxes,
+                                         companion: nil, created: Date(), writePreview: true,
+                                         strokeCache: strokeCache)
+        written.result.savedAsCopy = true
+        return written
     }
 
-    /// Writes all five files in the order the format requires: the meta file comes after the cache
+    /// Writes the note's files in the order the format requires: the meta file comes after the cache
     /// it vouches for, so an interrupted save only ever leaves a stale cache. `companion` is the
     /// current `.md`, or nil for a brand new note.
     private func writeNoteFiles(summary: NoteSummary, drawing: PKDrawing, paper: PaperConfig,
-                                textBoxes: [TextBox], companion: Data?, created: Date) throws -> SaveResult {
-        var document = PencilKitBridge.document(from: drawing, noteId: summary.id, paper: paper, textBoxes: textBoxes)
+                                textBoxes: [TextBox], companion: Data?, created: Date,
+                                writePreview: Bool,
+                                strokeCache: PencilKitBridge.StrokeCache?) throws -> (result: SaveResult, document: StrokeDocument) {
+        var finalPaper = paper
         let lowestInk = drawing.strokes.isEmpty ? 0 : Double(drawing.bounds.maxY)
-        document.paper.canvasHeightPt = max(paper.canvasHeightPt, lowestInk)
-        let strokesData = try document.encodedJSON()
+        finalPaper.canvasHeightPt = max(paper.canvasHeightPt, lowestInk)
+        let document: StrokeDocument
+        let strokesData: Data
+        if let strokeCache {
+            let encoded = try strokeCache.encodeDocument(from: drawing, noteId: summary.id, paper: finalPaper, textBoxes: textBoxes)
+            document = encoded.document
+            strokesData = encoded.json
+        } else {
+            document = PencilKitBridge.document(from: drawing, noteId: summary.id, paper: finalPaper, textBoxes: textBoxes)
+            strokesData = try document.encodedJSON()
+        }
         let hash = Hashing.sha256Hex(strokesData)
         let sidecar = sidecarURL(summary.id)
         try FileIO.write(strokesData, to: sidecar.appendingPathComponent(Sidecar.strokes))
@@ -339,8 +375,10 @@ public final class VaultStore: @unchecked Sendable {
             try FileIO.write(cache, to: sidecar.appendingPathComponent(Sidecar.pkdrawing))
             try FileIO.write(try JSONEncoder.sorted.encode(DrawingMeta(strokesSha256: hash, pkdrawingSha256: Hashing.sha256Hex(cache))),
                              to: sidecar.appendingPathComponent(Sidecar.meta))
-            try FileIO.write(Data(SVGRenderer.render(document, includePaper: true).utf8),
-                             to: sidecar.appendingPathComponent(Sidecar.preview))
+            if writePreview {
+                try FileIO.write(Data(SVGRenderer.render(document, includePaper: true).utf8),
+                                 to: sidecar.appendingPathComponent(Sidecar.preview))
+            }
             let mdURL = try FileIO.safeChild(summary.relativePath, of: root)
             let previewPath = CompanionMarkdown.previewPath(noteRelativePath: summary.relativePath, noteId: summary.id)
             let markdown: String
@@ -358,7 +396,7 @@ public final class VaultStore: @unchecked Sendable {
         var saved = summary
         saved.modified = now
         saved.paper = paper.style
-        return SaveResult(summary: saved, strokesHash: hash, savedAsCopy: false)
+        return (SaveResult(summary: saved, strokesHash: hash, savedAsCopy: false), document)
     }
 
     // MARK: Recently Deleted

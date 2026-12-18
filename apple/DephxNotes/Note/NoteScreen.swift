@@ -8,8 +8,11 @@ struct NoteScreen: View {
     let folderName: String
     let onClose: () -> Void
 
+    @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(Preferences.themeKey) private var theme = AppTheme.standard
     @StateObject private var commands = CanvasCommands()
+    @State private var paletteWasVisibleBeforeExpand = true
     @FocusState private var isEditingTitle: Bool
     /// The title is a plain label until tapped, so it never takes focus (and the keyboard) by itself.
     @State private var showsTitleField = false
@@ -39,6 +42,34 @@ struct NoteScreen: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { toolbar }
                 .safeAreaInset(edge: .top, spacing: 0) { banner }
+                .overlay {
+                    PreachingAssistantOverlay(session: model.preaching,
+                                              toolPaletteVisible: commands.isToolPaletteVisible && !controller.readOnly) {
+                        commands.focusPage()
+                    }
+                }
+                .onChange(of: model.preaching.mode) { oldMode, newMode in
+                    guard !controller.readOnly else { return }
+                    if newMode == .expanded && oldMode != .expanded {
+                        paletteWasVisibleBeforeExpand = commands.isToolPaletteVisible
+                        if commands.isToolPaletteVisible { commands.setToolPaletteVisible(false) }
+                    } else if oldMode == .expanded && newMode != .expanded {
+                        if paletteWasVisibleBeforeExpand { commands.setToolPaletteVisible(true) }
+                    }
+                }
+                .onChange(of: commands.isToolPaletteVisible) { _, visible in
+                    if visible && model.preaching.mode == .expanded && !controller.readOnly {
+                        commands.setToolPaletteVisible(false)
+                    }
+                }
+                .onAppear {
+                    if !controller.readOnly && model.preaching.mode == .expanded {
+                        paletteWasVisibleBeforeExpand = commands.isToolPaletteVisible
+                        DispatchQueue.main.async {
+                            commands.setToolPaletteVisible(false)
+                        }
+                    }
+                }
                 .onChange(of: isEditingTitle) { _, editing in
                     if !editing { finishTitleEditing() }
                 }
@@ -47,6 +78,7 @@ struct NoteScreen: View {
                 }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .background {
+                        model.preaching.handleAppBackground()
                         Task { await controller.commitTitle() }
                         controller.saveBeforeBackground()
                     }
@@ -65,6 +97,7 @@ struct NoteScreen: View {
                     Text("Leaving now loses what you wrote since the last save.")
                 }
         }
+        .tint(theme.accent)
     }
 
     private static var debugZoomFactor: CGFloat {
@@ -124,6 +157,15 @@ struct NoteScreen: View {
                                        set: { controller.setPaper($0.style, $0.density) }),
                         showing: $showsPaper)
                 .disabled(controller.readOnly)
+            Button {
+                model.preaching.toggleFromToolbar()
+            } label: {
+                Label("Preaching Assistant",
+                      systemImage: model.preaching.isListening
+                        ? "waveform.circle.fill"
+                        : (model.preaching.mode == .hidden ? "text.book.closed" : "text.book.closed.fill"))
+            }
+            .tint(theme.accent)
             if !controller.readOnly {
                 Toggle(isOn: Binding(get: { commands.isToolPaletteVisible },
                                      set: { commands.setToolPaletteVisible($0) })) {

@@ -27,6 +27,7 @@ targets:
       path: DephxNotes/Info.plist
       properties:
         CFBundleDisplayName: Dephx Notes
+        NSMicrophoneUsageDescription: Dephx Notes listens live while you preach so it can suggest Scripture references. Audio is never saved.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         UIApplicationSceneManifest:

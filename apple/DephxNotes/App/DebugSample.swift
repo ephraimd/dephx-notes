@@ -9,6 +9,7 @@ struct DebugLaunchOptions {
     var paper: PaperConfig = .default
     var zoomFactor: CGFloat = 1
     var sample = false
+    var preachingMode: String?
 
     static func current(defaults: UserDefaults = .standard) -> DebugLaunchOptions {
         var options = DebugLaunchOptions()
@@ -22,6 +23,7 @@ struct DebugLaunchOptions {
         let zoom = defaults.double(forKey: "debugZoom")
         if zoom > 0 { options.zoomFactor = CGFloat(zoom) }
         options.sample = defaults.bool(forKey: "debugSample")
+        options.preachingMode = defaults.string(forKey: "debugPreaching")
         return options
     }
 }
@@ -95,6 +97,9 @@ extension AppModel {
                                           paper: options.paper, expectedStrokesHash: bundle.strokesHashAtLoad))?.summary
         }
         connectForDebug(root, open: opened)
+        if let mode = options.preachingMode {
+            preaching.loadDebugSample(expanded: mode == "expanded")
+        }
     }
 }
 #endif

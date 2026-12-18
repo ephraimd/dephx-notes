@@ -43,6 +43,17 @@ struct SettingsView: View {
                     Text("Changes the color of buttons, folders and selections. Your notes and paper stay as they are.")
                 }
                 Section {
+                    NavigationLink {
+                        PreachingSettingsView(session: model.preaching)
+                    } label: {
+                        LabeledContent("Preaching Assistant", value: KeychainSecretStore.hasKey ? "Ready" : "Set up")
+                    }
+                } header: {
+                    Text("Preaching")
+                } footer: {
+                    Text("Listens live on demand while you preach to suggest verified Scripture and prophetic context. Audio is never saved.")
+                }
+                Section {
                     LabeledContent("Notes folder", value: model.vaultName)
                     Button("Choose a Different Folder") { confirmChange = true }
                 } footer: {

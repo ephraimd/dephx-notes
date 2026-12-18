@@ -27,6 +27,8 @@ final class AppModel {
         didSet { if openNote == nil, oldValue != nil { refresh() } }
     }
     var message: String?
+    /// Live preaching assistant session, kept here so recent verse history survives switching notes mid-sermon.
+    let preaching = PreachingSession()
 
     /// Sidebar tag for Recently Deleted. Folder paths never start with ".", so it cannot clash.
     static let recentlyDeleted = ".recently-deleted"

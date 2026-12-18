@@ -8,7 +8,7 @@ let package = Package(
         .library(name: "DephxKit", targets: ["DephxKit"])
     ],
     targets: [
-        .target(name: "DephxKit"),
+        .target(name: "DephxKit", resources: [.process("Resources")]),
         .testTarget(name: "DephxKitTests", dependencies: ["DephxKit"])
     ],
     swiftLanguageModes: [.v5]

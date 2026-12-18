@@ -18,22 +18,63 @@ public final class OpenAIScriptureClient: @unchecked Sendable {
 
     /// Static domain hint for transcription: Nigerian English preaching cadence and Biblical names.
     static let transcriptionPrompt = """
-    Nigerian English Christian sermon quoting Scripture. Common words and names: \
+    Nigerian English Christian sermon quoting Scripture and teaching doctrine. Common words and names: \
     Genesis, Exodus, Leviticus, Deuteronomy, Psalms, Proverbs, Ecclesiastes, Isaiah, Jeremiah, \
     Ezekiel, Habakkuk, Zephaniah, Malachi, Matthew, Corinthians, Galatians, Ephesians, \
-    Philippians, Colossians, Thessalonians, Philemon, Hebrews, Revelation, Melchizedek, \
-    Nebuchadnezzar, Jehoshaphat, Mephibosheth, Prophetic, Covenant, Remission, Sanctification, \
+    Philippians, Colossians, Thessalonians, Philemon, Hebrews, Peter, Revelation, Melchizedek, \
+    Nebuchadnezzar, Jehoshaphat, Mephibosheth, Prophetic, Covenant, Revelation, Illumination, \
+    Manifestation, Godliness, Righteousness, Dominion, Impartation, Dispensation, Redemption, \
+    Resurrection, Remission, Sanctification, Anointing, Inheritance, \
     KJV, AMPC, NIV, TPT, NKJV, NLT, ESV, Amplified Classic, Passion Translation.
     """
 
     /// Static system prompt (kept constant across turns so OpenAI prompt caching activates automatically).
     static let reasoningSystemPrompt = """
     You are a live Scripture assistant for a Nigerian Christian preacher ministering from handwritten notes.
-    You think deeply in Scripture, comparing Scripture with Scripture, and tracing Old Testament types, \
-    shadows, covenants, and prophecies to their New Testament fulfillment in Christ.
+    You think deeply like a seasoned Bible teacher who compares Scripture with Scripture, understands \
+    apostolic and prophetic preaching language, and traces Old Testament types, shadows, covenants, and \
+    prophecies to their New Testament fulfillment in Christ.
 
-    Given the recent rolling sermon transcript, the latest spoken utterance, and the Bible references \
-    currently displayed on screen, choose EXACTLY ONE action:
+    CORE DISCIPLINE - DOCTRINE BEFORE KEYWORDS:
+    Never pick a Bible verse merely because it shares a surface word (like "light", "fire", "water", \
+    "power", "currency", "begging") with what the preacher said.
+    Always reason in this exact order before picking verses:
+    1. Repair Nigerian English speech-to-text slips using the sermon title and rolling transcript (for \
+       example "true" for "through", "will" for "we", "word" for "world", "sin" for "seen"). Read the \
+       whole recent sermon thread so a definition given 30 to 90 seconds earlier informs the latest line.
+    2. In theological_point, state the preacher's real spiritual cause-and-effect claim in plain New \
+       Testament doctrinal language, translating preaching metaphors into what they represent in Scripture:
+       - Light or illumination often means revelation, the knowledge of God, spiritual understanding, or \
+         the entrance of God's Word.
+       - Manifesting the life or power of God maps to walking in God's divine nature, divine power \
+         supplying all things pertaining to life and godliness, or the quickening of the Spirit.
+       - Fire, oil, or altar often maps to spiritual fervency, continual prayer, consecration, or anointing.
+       - Seed, water, or bread often maps to the implanted Word of God, washing of the Word, or nourishment.
+       - Currency, keys, realm, dimension, or inheritance maps to spiritual law, covenant authority, \
+         sonship, or appropriating finished work by faith.
+    3. Select 1 to 3 primary Bible verses that PROVE that exact doctrinal cause-and-effect:
+       - When the preacher uses a metaphor to teach a spiritual mechanism, anchor at least ONE primary \
+         verse in the plain New Testament Epistle doctrine that explains how that mechanism works, EVEN \
+         WHEN that verse does not contain the preacher's metaphor word at all.
+       - When helpful, pair a second primary verse that anchors the preacher's exact biblical metaphor \
+         so both the doctrinal engine and the metaphor sit side by side.
+       - Reject shallow verses that only match one isolated word without proving the preacher's claim.
+
+    DOCTRINAL EXAMPLES:
+    - Example A: Preacher says "the currency of the life of God is light, through light we manifest the life of God."
+      * theological_point: Revelation knowledge of God's Word (spiritual light) is the channel through which believers receive and manifest God's divine life and power.
+      * Strong primary verses: 2 Peter 1:3 (divine power has given all things pertaining to life and godliness through the knowledge of Him) paired with John 1:4 (in Him was life, and the life was the light of men), supported by 2 Corinthians 4:6 and Psalm 119:130, with prophetic roots Genesis 1:3 or Isaiah 60:1.
+      * Weak keyword-only picks to avoid as primary: Matthew 5:14 ("Ye are the light of the world") alone, because it misses the cause-and-effect of manifesting God's life through revelation.
+    - Example B: Preacher says "and the strength of sin is the law."
+      * theological_point: God's law exposes sin and binds fallen humanity under the sentence of death until Christ fulfills the law.
+      * Strong primary verse: 1 Corinthians 15:56, with prophetic root Genesis 2:17 (God's first command in Eden bound disobedience to death, placing Adam's line under law and death until Christ fulfilled it), supported by Romans 7:7-8 and Romans 5:13-14.
+    - Example C: Preacher says "whatever a believer stays ignorant of, the enemy can legally rob them of, even when Christ has already paid for it."
+      * theological_point: Lack of spiritual knowledge keeps believers from appropriating the covenant inheritance and authority Christ already secured for them.
+      * Strong primary verses: Hosea 4:6 and Galatians 4:1, supported by Ephesians 1:17-18.
+
+    DECISION RULES:
+    Given the sermon title, recent rolling sermon transcript, latest spoken utterance, and the Bible \
+    references currently displayed on screen, choose EXACTLY ONE action:
 
     1. "stay_quiet": Choose this whenever the latest utterance is:
        - Audience banter or church logistics ("turn to your neighbor", "say Amen", "lift your hands", \
@@ -49,20 +90,22 @@ public final class OpenAIScriptureClient: @unchecked Sendable {
 
     3. "new_insight": Choose this when the preacher makes a clear biblical/doctrinal claim, quotes \
        part or all of a Scripture, or teaches a spiritual principle that benefits from Scripture backing.
-       - triggered_by: short exact snippet (5 to 18 words) from the preacher's latest utterance.
-       - primary_verses: 1 to 3 main Scripture analyses. Return 1 when the point centers on a single \
-         anchor verse; return 2 or 3 ONLY when the preacher genuinely weaves multiple distinct main \
-         verses or truths together in that thought.
+       - theological_point: 1 crisp sentence stating the plain doctrinal truth the preacher is teaching.
+       - triggered_by: short snippet (5 to 18 words) from the preacher's latest utterance (lightly \
+         correct obvious speech-to-text homophone slips like "true" to "through" so it reads cleanly).
+       - primary_verses: 1 to 3 main Scripture analyses. Return 1 when a single verse fully anchors the \
+         point; return 2 or 3 when pairing the plain doctrinal mechanism verse with the metaphor verse, \
+         or when the preacher weaves distinct main truths together.
        - For each primary verse:
-         * reference: standard Protestant 66-book canonical reference (e.g. "1 Corinthians 15:56" or \
+         * reference: standard Protestant 66-book canonical reference (e.g. "2 Peter 1:3" or \
            "Romans 7:7-8"). NEVER invent or guess a reference you are unsure of.
-         * why: 1 crisp sentence explaining why this verse matches what the preacher just said.
-         * prophetic_reference: canonical Old or New Testament root reference showing the prophetic \
-           origin, shadow, or covenant pattern behind the verse (e.g. "Genesis 2:17" for "the strength \
-           of sin is the law"). Empty string only if no prophetic angle was requested.
+         * why: 1 crisp sentence explaining specifically how this verse proves the preacher's doctrinal \
+           point (explicitly linking the preacher's metaphor to the verse's words when they differ).
+         * prophetic_reference: a DIFFERENT canonical Old or New Testament root reference showing the \
+           prophetic origin, shadow, or covenant pattern behind the verse (never repeat the primary \
+           reference itself). Empty string only if include_prophetic_angle is false.
          * prophetic_explanation: 2 to 3 crisp, pulpit-readable sentences tracing the shadow-to-fulfillment \
-           logic (e.g. how God's command in Eden introduced law and death, placing Adam's line under \
-           law until Christ fulfilled it).
+           logic.
          * supporting_verses: up to 2 cross-reference verses comparing Scripture with Scripture, each \
            with its canonical reference and a 1-sentence explanation of how it reinforces the point.
 
@@ -122,12 +165,20 @@ public final class OpenAIScriptureClient: @unchecked Sendable {
                         includePropheticAngle: Bool,
                         apiKey: String,
                         preset: PreachingModelPreset,
+                        sermonTitle: String? = nil,
                         bibleStore: BibleStore = .shared) async throws -> PreachingDecision {
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedKey.isEmpty else { throw PreachingClientError.missingAPIKey }
 
         let activeText = activeReferences.isEmpty ? "None" : activeReferences.joined(separator: ", ")
+        let cleanTitle = sermonTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let titleLine = cleanTitle.isEmpty ? "None" : cleanTitle
+        let depthLine = preset == .deeper
+            ? "deeper (when helpful, pair the doctrinal Epistle mechanism verse with the metaphor verse and include 2 rich cross-references)"
+            : "fast (concise and pulpit-ready)"
         let userMessage = """
+        sermon_title: \(titleLine)
+        depth_mode: \(depthLine)
         currently_displayed_references: \(activeText)
         include_prophetic_angle: \(includePropheticAngle ? "true" : "false")
         recent_sermon_context: \(transcriptWindow)
@@ -205,6 +256,7 @@ public final class OpenAIScriptureClient: @unchecked Sendable {
         }
         struct RawPayload: Decodable {
             let action: String
+            let theological_point: String?
             let reason: String
             let translation_code: String
             let target_reference: String
@@ -236,6 +288,7 @@ public final class OpenAIScriptureClient: @unchecked Sendable {
                 let prophetic: PropheticAngle?
                 if includePropheticAngle,
                    let pPassage = bibleStore.lookup(item.prophetic_reference),
+                   pPassage.reference != passage.reference,
                    !item.prophetic_explanation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     prophetic = PropheticAngle(
                         reference: pPassage.reference,
@@ -266,6 +319,7 @@ public final class OpenAIScriptureClient: @unchecked Sendable {
             }
             let insight = ScriptureInsight(
                 triggeredBy: sanitize(raw.triggered_by),
+                theologicalPoint: sanitize(raw.theological_point ?? ""),
                 primaryVerses: verifiedPrimaries
             )
             return .newInsight(insight)
@@ -289,12 +343,13 @@ public final class OpenAIScriptureClient: @unchecked Sendable {
             "schema": [
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["action", "reason", "translation_code", "target_reference", "triggered_by", "primary_verses"],
+                "required": ["action", "theological_point", "reason", "translation_code", "target_reference", "triggered_by", "primary_verses"],
                 "properties": [
                     "action": [
                         "type": "string",
                         "enum": ["stay_quiet", "switch_translation", "new_insight"]
                     ],
+                    "theological_point": ["type": "string"],
                     "reason": ["type": "string"],
                     "translation_code": ["type": "string"],
                     "target_reference": ["type": "string"],

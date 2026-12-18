@@ -9,28 +9,28 @@ public enum PreachingModelPreset: String, CaseIterable, Identifiable, Codable, S
 
     public var label: String {
         switch self {
-        case .fast: return "Fast"
-        case .deeper: return "Deeper Thinking"
+        case .fast: return "Fast & Accurate"
+        case .deeper: return "Deeper Study"
         }
     }
 
     public var detail: String {
         switch self {
-        case .fast: return "Quickest response in the pulpit, lowest cost."
-        case .deeper: return "Stronger accent accuracy and deeper cross-references."
+        case .fast: return "Best Nigerian English voice capture and fast doctrinal thinking."
+        case .deeper: return "Best voice capture plus deeper multi-angle Scripture cross-referencing."
         }
     }
 
     public var transcriptionModel: String {
         switch self {
-        case .fast: return "gpt-4o-mini-transcribe"
+        case .fast: return "gpt-4o-transcribe"
         case .deeper: return "gpt-4o-transcribe"
         }
     }
 
     public var reasoningModel: String {
         switch self {
-        case .fast: return "gpt-4.1-mini"
+        case .fast: return "gpt-4.1"
         case .deeper: return "gpt-4.1"
         }
     }
@@ -90,15 +90,18 @@ public struct ScriptureInsight: Identifiable, Equatable, Hashable, Sendable {
     public let id: String
     public let createdAt: Date
     public let triggeredBy: String
+    public let theologicalPoint: String
     public let primaryVerses: [PrimaryVerseAnalysis]
 
     public init(id: String = UUID().uuidString,
                 createdAt: Date = Date(),
                 triggeredBy: String,
+                theologicalPoint: String = "",
                 primaryVerses: [PrimaryVerseAnalysis]) {
         self.id = id
         self.createdAt = createdAt
         self.triggeredBy = triggeredBy
+        self.theologicalPoint = theologicalPoint
         self.primaryVerses = primaryVerses
     }
 

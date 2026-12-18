@@ -9,11 +9,14 @@ import Foundation
 public final class SpeechChunker {
     public struct Config: Sendable {
         public var sampleRate: Int = 16_000
-        public var trailingSilenceSeconds: Double = 0.85
-        public var maxChunkSeconds: Double = 8.0
-        public var overlapSeconds: Double = 1.0
-        public var minSpeechSeconds: Double = 1.0
-        public var preRollSeconds: Double = 0.35
+        public var trailingSilenceSeconds: Double = 0.55
+        public var maxChunkSeconds: Double = 5.5
+        public var overlapSeconds: Double = 0.75
+        public var minSpeechSeconds: Double = 0.9
+        /// Longer than the 0.50s SoundAnalysis window so opening syllables are never clipped.
+        public var preRollSeconds: Double = 0.75
+        /// Reject near-silent microphone hum so the transcription model never hallucinates on quiet audio.
+        public var minRMS: Float = 0.004
 
         public init() {}
     }
@@ -100,7 +103,7 @@ public final class SpeechChunker {
     }
 
     private func finishChunk(keepOverlap: Bool) -> Data? {
-        let enoughSpeech = spokenSampleCount >= minSpeechSamples
+        let enoughSpeech = spokenSampleCount >= minSpeechSamples && Self.rms(activeSamples) >= config.minRMS
         let encoded = enoughSpeech ? Self.encodeWAV(samples: activeSamples, sampleRate: config.sampleRate) : nil
 
         if keepOverlap && overlapSamples > 0 && activeSamples.count > overlapSamples {
@@ -116,6 +119,16 @@ public final class SpeechChunker {
             isRecordingSpeech = false
         }
         return encoded
+    }
+
+    private static func rms(_ samples: [Int16]) -> Float {
+        guard !samples.isEmpty else { return 0 }
+        var sum: Double = 0
+        for s in samples {
+            let v = Double(s) / 32768.0
+            sum += v * v
+        }
+        return Float(sqrt(sum / Double(samples.count)))
     }
 
     /// Encodes 16-bit signed little-endian mono PCM into a standard 44-byte RIFF WAV container.

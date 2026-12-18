@@ -1,7 +1,7 @@
 import Foundation
 
-/// Rolling in-memory transcript of the last ~45 seconds of preaching so the Scripture reasoner
-/// sees the thread of the sermon rather than isolated fragments. Nothing is ever saved to disk.
+/// Rolling in-memory transcript of the last ~2 minutes of preaching so the Scripture reasoner
+/// sees the full thread of a doctrinal build-up rather than isolated fragments. Nothing is ever saved to disk.
 public struct SermonWindow: Sendable {
     public struct Entry: Equatable, Sendable {
         public let timestamp: Date
@@ -9,10 +9,12 @@ public struct SermonWindow: Sendable {
     }
 
     public let windowDuration: TimeInterval
+    public let maxCharacters: Int
     private var entries: [Entry] = []
 
-    public init(windowDuration: TimeInterval = 45) {
+    public init(windowDuration: TimeInterval = 120, maxCharacters: Int = 2400) {
         self.windowDuration = windowDuration
+        self.maxCharacters = max(200, maxCharacters)
     }
 
     public mutating func append(_ text: String, at date: Date = Date()) {
@@ -28,11 +30,19 @@ public struct SermonWindow: Sendable {
 
     public func combinedText(asOf date: Date = Date()) -> String {
         let cutoff = date.addingTimeInterval(-windowDuration)
-        return entries.filter { $0.timestamp >= cutoff }.map(\.text).joined(separator: " ")
+        let joined = entries.filter { $0.timestamp >= cutoff }.map(\.text).joined(separator: " ")
+        guard joined.count > maxCharacters else { return joined }
+        return String(joined.suffix(maxCharacters))
     }
 
     private mutating func prune(relativeTo date: Date) {
         let cutoff = date.addingTimeInterval(-windowDuration)
         entries.removeAll { $0.timestamp < cutoff }
+        // Keep the in-memory array bounded even during rapid continuous speech.
+        var totalChars = entries.reduce(0) { $0 + $1.text.count + 1 }
+        while totalChars > maxCharacters && entries.count > 1 {
+            let dropped = entries.removeFirst()
+            totalChars -= (dropped.text.count + 1)
+        }
     }
 }

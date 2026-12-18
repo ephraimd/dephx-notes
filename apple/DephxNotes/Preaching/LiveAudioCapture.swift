@@ -14,9 +14,10 @@ protocol LiveAudioCapturing: AnyObject {
     func stop()
 }
 
-/// Captures live microphone audio strictly in memory using Apple Voice Processing (to suppress
-/// room reverb and keyboard hum) paired with on-device SoundAnalysis speech-vs-music gating,
-/// then feeds 16 kHz mono PCM into `SpeechChunker`. Nothing is ever written to disk.
+/// Captures live wideband microphone audio strictly in memory using Apple's `.spokenAudio` mode
+/// (preserving consonant clarity for Nigerian English speech recognition) paired with on-device
+/// SoundAnalysis speech-vs-music gating, then feeds 16 kHz mono PCM into `SpeechChunker`.
+/// Nothing is ever written to disk.
 final class LiveAudioCapture: NSObject, LiveAudioCapturing, SNResultsObserving, @unchecked Sendable {
     private let lock = NSLock()
     private let analysisQueue = DispatchQueue(label: "com.dephx.notes.audio-analysis", qos: .userInitiated)
@@ -33,10 +34,10 @@ final class LiveAudioCapture: NSObject, LiveAudioCapturing, SNResultsObserving, 
     private static let speechIdentifiers: Set<String> = [
         "speech", "narration", "monologue", "conversation", "shout", "yell", "whispering"
     ]
-    private static let speechHangoverSeconds: CFAbsoluteTime = 0.45
-    private static let speechConfidenceThreshold: Double = 0.30
+    private static let speechHangoverSeconds: CFAbsoluteTime = 0.30
+    private static let speechConfidenceThreshold: Double = 0.25
     /// Fallback RMS threshold only used when SoundAnalysis cannot initialize (e.g. simulator).
-    private static let fallbackRMSThreshold: Float = 0.015
+    private static let fallbackRMSThreshold: Float = 0.012
 
     func requestPermission() async -> MicrophonePermissionState {
         let granted = await AVAudioApplication.requestRecordPermission()
@@ -47,13 +48,12 @@ final class LiveAudioCapture: NSObject, LiveAudioCapturing, SNResultsObserving, 
         stop()
 
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetoothHFP, .mixWithOthers])
+        // `.spokenAudio` keeps wideband consonant clarity instead of telephony narrowband filtering.
+        try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker, .allowBluetoothHFP, .mixWithOthers])
         try session.setActive(true, options: [])
 
         let engine = AVAudioEngine()
         let input = engine.inputNode
-        // Apple's hardware voice processing suppresses church room echo and background keyboard hum.
-        try? input.setVoiceProcessingEnabled(true)
 
         let inputFormat = input.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
@@ -70,7 +70,7 @@ final class LiveAudioCapture: NSObject, LiveAudioCapturing, SNResultsObserving, 
         let streamAnalyzer = SNAudioStreamAnalyzer(format: inputFormat)
         var analysisReady = false
         if let request = try? SNClassifySoundRequest(classifierIdentifier: .version1) {
-            request.windowDuration = CMTime(seconds: 0.75, preferredTimescale: 1000)
+            request.windowDuration = CMTime(seconds: 0.50, preferredTimescale: 1000)
             request.overlapFactor = 0.5
             if (try? streamAnalyzer.add(request, withObserver: self)) != nil {
                 analysisReady = true

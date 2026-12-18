@@ -63,12 +63,16 @@ struct NoteScreen: View {
                     }
                 }
                 .onAppear {
+                    model.preaching.activeSermonTitle = controller.title
                     if !controller.readOnly && model.preaching.mode == .expanded {
                         paletteWasVisibleBeforeExpand = commands.isToolPaletteVisible
                         DispatchQueue.main.async {
                             commands.setToolPaletteVisible(false)
                         }
                     }
+                }
+                .onChange(of: controller.title) { _, newTitle in
+                    model.preaching.activeSermonTitle = newTitle
                 }
                 .onChange(of: isEditingTitle) { _, editing in
                     if !editing { finishTitleEditing() }

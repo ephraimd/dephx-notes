@@ -53,4 +53,18 @@ final class SpeechChunkerTests: XCTestCase {
         XCTAssertFalse(text.contains("Old intro"))
         XCTAssertTrue(text.contains("strength of sin"))
     }
+
+    func testNearSilentAudioIsRejectedAndSermonWindowRespectsCharCap() {
+        let chunker = SpeechChunker()
+        // Quiet hum below minRMS even when classifier says speech must not trigger transcription.
+        XCTAssertNil(chunker.append(samples: frame(seconds: 1.5, value: 20), isSpeech: true))
+        XCTAssertNil(chunker.append(samples: frame(seconds: 0.7, value: 0), isSpeech: false))
+
+        var window = SermonWindow(windowDuration: 120, maxCharacters: 250)
+        let t0 = Date(timeIntervalSinceReferenceDate: 2000)
+        for idx in 0..<20 {
+            window.append("Repeated sermon sentence number \(idx) with plenty of doctrinal words.", at: t0.addingTimeInterval(Double(idx)))
+        }
+        XCTAssertLessThanOrEqual(window.combinedText(asOf: t0.addingTimeInterval(25)).count, 250)
+    }
 }

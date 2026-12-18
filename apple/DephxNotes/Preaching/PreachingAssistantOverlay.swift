@@ -346,16 +346,24 @@ struct PreachingAssistantOverlay: View {
 
     @ViewBuilder
     private func insightContent(_ insight: ScriptureInsight, expanded: Bool, isCompact: Bool) -> some View {
-        if !insight.triggeredBy.isEmpty {
-            VStack(alignment: .leading, spacing: 3) {
+        if !insight.triggeredBy.isEmpty || !insight.theologicalPoint.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("Heard in your sermon")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.tint)
                     .textCase(.uppercase)
-                Text("\"\(insight.triggeredBy)\"")
-                    .font(expanded ? .subheadline.italic() : .caption.italic())
-                    .foregroundStyle(.primary.opacity(0.84))
-                    .fixedSize(horizontal: false, vertical: true)
+                if !insight.triggeredBy.isEmpty {
+                    Text("\"\(insight.triggeredBy)\"")
+                        .font(expanded ? .subheadline.italic() : .caption.italic())
+                        .foregroundStyle(.primary.opacity(0.84))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !insight.theologicalPoint.isEmpty {
+                    Text(insight.theologicalPoint)
+                        .font(expanded ? .caption : .caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)

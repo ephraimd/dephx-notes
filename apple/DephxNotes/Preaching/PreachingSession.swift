@@ -42,6 +42,8 @@ final class PreachingSession {
     private(set) var needsMicrophoneSettings = false
     private(set) var needsAPIKey = false
     var showingSettings = false
+    /// Current open note title, giving the Scripture engine immediate sermon context.
+    var activeSermonTitle = ""
 
     // Persisted preferences
     var includePropheticAngle: Bool {
@@ -64,7 +66,7 @@ final class PreachingSession {
     @ObservationIgnored private let client: OpenAIScriptureClient
     @ObservationIgnored private let bibleStore: BibleStore
     @ObservationIgnored private let apiKeyProvider: () -> String?
-    @ObservationIgnored private var sermonWindow = SermonWindow(windowDuration: 45)
+    @ObservationIgnored private var sermonWindow = SermonWindow(windowDuration: 120)
     @ObservationIgnored private var processingTask: Task<Void, Never>?
     @ObservationIgnored private var latestPendingWav: Data?
 
@@ -269,6 +271,9 @@ final class PreachingSession {
             sermonWindow.append(transcript, at: now)
             let activeRefs = currentInsight?.primaryVerses.map(\.reference) ?? []
 
+            let trimmedTitle = activeSermonTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            let sermonTitle = (trimmedTitle.isEmpty || trimmedTitle.caseInsensitiveCompare("Untitled") == .orderedSame) ? nil : trimmedTitle
+
             let decision = try await client.analyze(
                 transcriptWindow: sermonWindow.combinedText(asOf: now),
                 latestUtterance: transcript,
@@ -276,6 +281,7 @@ final class PreachingSession {
                 includePropheticAngle: includePropheticAngle,
                 apiKey: apiKey,
                 preset: preset,
+                sermonTitle: sermonTitle,
                 bibleStore: bibleStore
             )
             guard !Task.isCancelled, isListening else { return }
@@ -392,6 +398,7 @@ final class PreachingSession {
         )
         let sample = ScriptureInsight(
             triggeredBy: "...and the strength of sin is the law, yet by His stripes we are healed.",
+            theologicalPoint: "God's law exposes sin and binds fallen humanity to death, while Christ's sacrifice breaks the curse and brings healing.",
             primaryVerses: [v1, v2]
         )
         setDisplayedInsight(sample)

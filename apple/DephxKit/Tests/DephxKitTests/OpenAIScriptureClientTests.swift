@@ -50,6 +50,7 @@ final class OpenAIScriptureClientTests: XCTestCase {
         let content = """
         {
           "action": "new_insight",
+          "theological_point": "God's law exposes sin while Christ's sacrifice brings redemption and healing.",
           "reason": "",
           "translation_code": "",
           "target_reference": "",
@@ -68,8 +69,8 @@ final class OpenAIScriptureClientTests: XCTestCase {
             {
               "reference": "Isaiah 53:5",
               "why": "Speaks of healing through His stripes.",
-              "prophetic_reference": "Exodus 12:13",
-              "prophetic_explanation": "Foreshadows the Passover sacrifice.",
+              "prophetic_reference": "Isaiah 53:5",
+              "prophetic_explanation": "Duplicate reference must be omitted as prophetic root.",
               "supporting_verses": []
             },
             {
@@ -82,7 +83,23 @@ final class OpenAIScriptureClientTests: XCTestCase {
           ]
         }
         """
-        MockURLProtocol.handler = { _ in try self.chatResponse(jsonContent: content) }
+        var capturedBody = ""
+        MockURLProtocol.handler = { req in
+            if let data = req.httpBody {
+                capturedBody = String(decoding: data, as: UTF8.self)
+            } else if let stream = req.httpBodyStream {
+                stream.open()
+                defer { stream.close() }
+                var data = Data()
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while stream.hasBytesAvailable {
+                    let read = stream.read(&buffer, maxLength: buffer.count)
+                    if read > 0 { data.append(buffer, count: read) } else { break }
+                }
+                capturedBody = String(decoding: data, as: UTF8.self)
+            }
+            return try self.chatResponse(jsonContent: content)
+        }
         let client = makeClient()
         let decision = try await client.analyze(
             transcriptWindow: "By His stripes we are healed and the strength of sin is the law",
@@ -90,10 +107,14 @@ final class OpenAIScriptureClientTests: XCTestCase {
             activeReferences: [],
             includePropheticAngle: true,
             apiKey: "test-key",
-            preset: .fast
+            preset: .fast,
+            sermonTitle: "Grace Over Law"
         )
 
+        XCTAssertTrue(capturedBody.contains("Grace Over Law"))
+        XCTAssertTrue(capturedBody.contains("gpt-4.1"))
         guard case .newInsight(let insight) = decision else { return XCTFail("expected newInsight") }
+        XCTAssertEqual(insight.theologicalPoint, "God's law exposes sin while Christ's sacrifice brings redemption and healing.")
         XCTAssertEqual(insight.primaryVerses.count, 2)
         XCTAssertEqual(insight.primaryVerses[0].reference, "1 Corinthians 15:56")
         XCTAssertEqual(insight.primaryVerses[0].text, "The sting of death is sin; and the strength of sin is the law.")
@@ -101,10 +122,11 @@ final class OpenAIScriptureClientTests: XCTestCase {
         XCTAssertEqual(insight.primaryVerses[0].supportingVerses.count, 1)
         XCTAssertEqual(insight.primaryVerses[0].supportingVerses[0].reference, "Romans 7:7-8")
         XCTAssertEqual(insight.primaryVerses[1].reference, "Isaiah 53:5")
+        XCTAssertNil(insight.primaryVerses[1].propheticAngle)
     }
 
     func testAnalyzeSupportsStayQuietAndSwitchTranslation() async throws {
-        let quiet = #"{"action":"stay_quiet","reason":"Audience greeting","translation_code":"","target_reference":"","triggered_by":"","primary_verses":[]}"#
+        let quiet = #"{"action":"stay_quiet","theological_point":"","reason":"Audience greeting","translation_code":"","target_reference":"","triggered_by":"","primary_verses":[]}"#
         MockURLProtocol.handler = { _ in try self.chatResponse(jsonContent: quiet) }
         let client = makeClient()
         let d1 = try await client.analyze(transcriptWindow: "Turn to your neighbor", latestUtterance: "Turn to your neighbor",
@@ -112,7 +134,7 @@ final class OpenAIScriptureClientTests: XCTestCase {
                                           apiKey: "test-key", preset: .fast)
         XCTAssertEqual(d1, .stayQuiet(reason: "Audience greeting"))
 
-        let sw = #"{"action":"switch_translation","reason":"","translation_code":"Amplified Classic","target_reference":"","triggered_by":"","primary_verses":[]}"#
+        let sw = #"{"action":"switch_translation","theological_point":"","reason":"","translation_code":"Amplified Classic","target_reference":"","triggered_by":"","primary_verses":[]}"#
         MockURLProtocol.handler = { _ in try self.chatResponse(jsonContent: sw) }
         let d2 = try await client.analyze(transcriptWindow: "Let us read that in AMPC", latestUtterance: "Let us read that in AMPC",
                                           activeReferences: ["1 Corinthians 15:56"], includePropheticAngle: true,
